@@ -8,7 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace LauncherCore
+namespace DshLauncher
 {
     internal static class Mascot
     {
