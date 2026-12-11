@@ -1,0 +1,678 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace LauncherCore
+{
+    // ---------------- 极简 JSON（够解析更新清单，且能按 Python 的规范重排成签名用的字节） ----------------
+    internal enum JKind { Null, Bool, Num, Str, Arr, Obj }
+
+    internal sealed class JNode
+    {
+        public JKind Kind;
+        public bool B;
+        public string S;          // Str 的值 / Num 的原文
+        public List<JNode> A;     // Arr
+        public List<KeyValuePair<string, JNode>> O;   // Obj，保持插入顺序
+
+        public static JNode NewObj() { return new JNode { Kind = JKind.Obj, O = new List<KeyValuePair<string, JNode>>() }; }
+        public static JNode NewArr() { return new JNode { Kind = JKind.Arr, A = new List<JNode>() }; }
+
+        public JNode this[string k]
+        {
+            get
+            {
+                if (Kind != JKind.Obj) return null;
+                for (int i = 0; i < O.Count; i++) if (O[i].Key == k) return O[i].Value;
+                return null;
+            }
+        }
+        public string AsStr(string def)
+        {
+            return (Kind == JKind.Str) ? S : def;
+        }
+        public long AsLong(long def)
+        {
+            if (Kind != JKind.Num) return def;
+            long v;
+            if (long.TryParse(S, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return v;
+            double d;
+            if (double.TryParse(S, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return (long)d;
+            return def;
+        }
+        public List<string> AsStrList()
+        {
+            var r = new List<string>();
+            if (Kind != JKind.Arr) return r;
+            foreach (var n in A) if (n.Kind == JKind.Str) r.Add(n.S);
+            return r;
+        }
+    }
+
+    internal static class J
+    {
+        // 解析。失败抛 FormatException。
+        public static JNode Parse(string text)
+        {
+            int i = 0;
+            JNode n = Value(text, ref i);
+            Ws(text, ref i);
+            if (i != text.Length) throw new FormatException("JSON 尾部有多余内容");
+            return n;
+        }
+
+        static void Ws(string s, ref int i)
+        {
+            while (i < s.Length)
+            {
+                char c = s[i];
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { i++; continue; }
+                break;
+            }
+        }
+
+        static JNode Value(string s, ref int i)
+        {
+            Ws(s, ref i);
+            if (i >= s.Length) throw new FormatException("JSON 提前结束");
+            char c = s[i];
+            if (c == '{') return Obj(s, ref i);
+            if (c == '[') return Arr(s, ref i);
+            if (c == '"') return new JNode { Kind = JKind.Str, S = Str(s, ref i) };
+            if (c == 't') { Lit(s, ref i, "true"); return new JNode { Kind = JKind.Bool, B = true }; }
+            if (c == 'f') { Lit(s, ref i, "false"); return new JNode { Kind = JKind.Bool, B = false }; }
+            if (c == 'n') { Lit(s, ref i, "null"); return new JNode { Kind = JKind.Null }; }
+            return Num(s, ref i);
+        }
+
+        static void Lit(string s, ref int i, string lit)
+        {
+            if (i + lit.Length > s.Length || string.CompareOrdinal(s, i, lit, 0, lit.Length) != 0)
+                throw new FormatException("非法字面量");
+            i += lit.Length;
+        }
+
+        static JNode Num(string s, ref int i)
+        {
+            int st = i;
+            if (i < s.Length && (s[i] == '-' || s[i] == '+')) i++;
+            while (i < s.Length && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '-' || s[i] == '+')) i++;
+            if (i == st) throw new FormatException("非法数字");
+            return new JNode { Kind = JKind.Num, S = s.Substring(st, i - st) };
+        }
+
+        static JNode Arr(string s, ref int i)
+        {
+            var n = JNode.NewArr();
+            i++;   // [
+            Ws(s, ref i);
+            if (i < s.Length && s[i] == ']') { i++; return n; }
+            while (true)
+            {
+                n.A.Add(Value(s, ref i));
+                Ws(s, ref i);
+                if (i >= s.Length) throw new FormatException("数组没有闭合");
+                if (s[i] == ',') { i++; continue; }
+                if (s[i] == ']') { i++; return n; }
+                throw new FormatException("数组分隔符不对");
+            }
+        }
+
+        static JNode Obj(string s, ref int i)
+        {
+            var n = JNode.NewObj();
+            i++;   // {
+            Ws(s, ref i);
+            if (i < s.Length && s[i] == '}') { i++; return n; }
+            while (true)
+            {
+                Ws(s, ref i);
+                if (i >= s.Length || s[i] != '"') throw new FormatException("对象键必须是字符串");
+                string k = Str(s, ref i);
+                Ws(s, ref i);
+                if (i >= s.Length || s[i] != ':') throw new FormatException("缺少冒号");
+                i++;
+                n.O.Add(new KeyValuePair<string, JNode>(k, Value(s, ref i)));
+                Ws(s, ref i);
+                if (i >= s.Length) throw new FormatException("对象没有闭合");
+                if (s[i] == ',') { i++; continue; }
+                if (s[i] == '}') { i++; return n; }
+                throw new FormatException("对象分隔符不对");
+            }
+        }
+
+        static string Str(string s, ref int i)
+        {
+            if (s[i] != '"') throw new FormatException("字符串必须以引号开头");
+            i++;
+            var sb = new StringBuilder();
+            while (true)
+            {
+                if (i >= s.Length) throw new FormatException("字符串没有闭合");
+                char c = s[i++];
+                if (c == '"') return sb.ToString();
+                if (c != '\\') { sb.Append(c); continue; }
+                if (i >= s.Length) throw new FormatException("转义不完整");
+                char e = s[i++];
+                if (e == '"') sb.Append('"');
+                else if (e == '\\') sb.Append('\\');
+                else if (e == '/') sb.Append('/');
+                else if (e == 'b') sb.Append('\b');
+                else if (e == 'f') sb.Append('\f');
+                else if (e == 'n') sb.Append('\n');
+                else if (e == 'r') sb.Append('\r');
+                else if (e == 't') sb.Append('\t');
+                else if (e == 'u')
+                {
+                    if (i + 4 > s.Length) throw new FormatException("\\u 不完整");
+                    sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16));
+                    i += 4;
+                }
+                else throw new FormatException("未知转义 \\" + e);
+            }
+        }
+
+        // ---- 规范序列化：必须和 _tools/sign_manifest.py 的 json.dumps(sort_keys=True,
+        //      ensure_ascii=False, separators=(",",":")) 逐字节一致。----
+        public static string Canonical(JNode n)
+        {
+            var sb = new StringBuilder(1024);
+            WriteCanonical(n, sb);
+            return sb.ToString();
+        }
+
+        static void WriteCanonical(JNode n, StringBuilder sb)
+        {
+            switch (n.Kind)
+            {
+                case JKind.Null: sb.Append("null"); break;
+                case JKind.Bool: sb.Append(n.B ? "true" : "false"); break;
+                case JKind.Num: sb.Append(NumText(n.S)); break;
+                case JKind.Str: Quote(n.S, sb); break;
+                case JKind.Arr:
+                    sb.Append('[');
+                    for (int i = 0; i < n.A.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        WriteCanonical(n.A[i], sb);
+                    }
+                    sb.Append(']');
+                    break;
+                case JKind.Obj:
+                    var keys = new List<string>();
+                    var map = new Dictionary<string, JNode>(StringComparer.Ordinal);
+                    foreach (var kv in n.O) { if (!map.ContainsKey(kv.Key)) keys.Add(kv.Key); map[kv.Key] = kv.Value; }
+                    keys.Sort(StringComparer.Ordinal);
+                    sb.Append('{');
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        Quote(keys[i], sb);
+                        sb.Append(':');
+                        WriteCanonical(map[keys[i]], sb);
+                    }
+                    sb.Append('}');
+                    break;
+            }
+        }
+
+        // 整数原样输出（Python 对 int 就是这样）；小数按可回读的最短形式输出
+        static string NumText(string raw)
+        {
+            if (raw.Length == 0) return "0";
+            bool integer = true;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (i == 0 && (c == '-' || c == '+')) continue;
+                if (c < '0' || c > '9') { integer = false; break; }
+            }
+            if (integer)
+            {
+                long v;
+                if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out v))
+                    return v.ToString(CultureInfo.InvariantCulture);
+            }
+            double d;
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out d))
+                return d.ToString("R", CultureInfo.InvariantCulture);
+            return raw;
+        }
+
+        static void Quote(string s, StringBuilder sb)
+        {
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);      // ensure_ascii=False：非 ASCII 原样输出
+                        break;
+                }
+            }
+            sb.Append('"');
+        }
+    }
+
+    // ---------------- 更新检查 ----------------
+    internal sealed class UpdateInfo
+    {
+        public string Version;
+        public string Url;
+        public string Sha256;
+        public long Size;
+        public List<string> Notes = new List<string>();
+        public bool Mandatory;
+        public string Published;
+    }
+
+    internal static class Updater
+    {
+        // 清单地址与 app key 必须与 _tools/publish.py 发出去的一致
+        public const string AppKey = "dshlauncher";
+        public static string ManifestUrl = "http://114-55-151-46.sslip.io/updates/" + AppKey + ".json";
+        public const string UA = "update-check/1";
+        public const int CheckTimeoutMs = 8000;
+
+        // RSA-2048 公钥（与 _tools/update_pub.der 同一把）
+        // 换密钥 = 所有老客户端都不认新清单，所以这把要一直用下去。
+        const string N_HEX =
+            "c65d422df2de8062b61dc9d85af2a0f400a03dc42e7daba6dc6a4f02117bed30" +
+            "9335226fe894c3d83b6efbc46e82856bfc1679b6c8ed650dda94cf503ad196c3" +
+            "f48a206de562dce1e09aa7c9877421f7334cb7d6c7abda1284c597c8cb088270" +
+            "382162c51805c6a814dce132d83d12a965adaf2eba10ac2d6dd7f9688e73a2ab" +
+            "9ed0539d058ab76f1717b83fe4addc590fa8dc67012f8f5b994f798ca2095985" +
+            "0475e0dbd9978525c126d83d5366e7dbd915de64bfb05d2c8eccdfe87d2d96c1" +
+            "a376a830a7b5577b275d690f69d7d47633c7d621086875d06d091cd99af6020f" +
+            "4dd75c09bcb7bbe2198b460f7f248f1abbab3e315d31fb6c3f72e6e3a21f4a3d";
+        const int E = 65537;
+        static readonly byte[] DigestPrefix = {
+            0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20 };
+
+        // 最近一次检查的结论：
+        //   newer=有新版本 / same=已是最新 / net=请求发不出去 / json=返回不是合法 JSON
+        //   app=清单是别人的 / sig=签名验不过
+        public static string Status = null;
+        public static string Detail = "";
+        public static UpdateInfo Info = null;
+
+        // ---------------- 签名 ----------------
+        static byte[] Hex(string hex)
+        {
+            var b = new byte[hex.Length / 2];
+            for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            return b;
+        }
+
+        // 大端字节 -> BigInteger（4.0 的构造函数按小端补码解释，所以要先补 0 再反转）
+        static BigInteger Big(byte[] be)
+        {
+            var le = new byte[be.Length + 1];
+            for (int i = 0; i < be.Length; i++) le[i] = be[be.Length - 1 - i];
+            le[be.Length] = 0;
+            return new BigInteger(le);
+        }
+
+        static byte[] BigToFixed(BigInteger v, int len)
+        {
+            byte[] le = v.ToByteArray();          // 小端补码
+            var be = new byte[len];
+            for (int i = 0; i < len && i < le.Length; i++) be[len - 1 - i] = le[i];
+            return be;
+        }
+
+        // 验签：PKCS#1 v1.5 + SHA-256，和 update_check.py 的 verify_manifest 同一套判定
+        public static bool Verify(JNode manifest)
+        {
+            try
+            {
+                JNode sigNode = manifest["sig"];
+                if (sigNode == null || sigNode.Kind != JKind.Str) return false;
+                byte[] sig = Convert.FromBase64String(sigNode.S);
+                BigInteger n = Big(Hex(N_HEX));
+                int k = Hex(N_HEX).Length;      // RSA-2048 -> 256 字节
+                if (sig.Length != k) return false;
+                BigInteger m = BigInteger.ModPow(Big(sig), new BigInteger(E), n);
+                byte[] got = BigToFixed(m, k);
+
+                string canon = J.Canonical(Without(manifest, "sig"));
+                byte[] digest = SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(canon));
+                var want = new byte[k];
+                want[0] = 0x00; want[1] = 0x01;
+                int pad = k - 3 - DigestPrefix.Length - digest.Length;
+                if (pad < 8) return false;
+                int p = 2;
+                for (int i = 0; i < pad; i++) want[p++] = 0xFF;
+                want[p++] = 0x00;
+                Buffer.BlockCopy(DigestPrefix, 0, want, p, DigestPrefix.Length);
+                p += DigestPrefix.Length;
+                Buffer.BlockCopy(digest, 0, want, p, digest.Length);
+
+                if (got.Length != want.Length) return false;
+                int diff = 0;
+                for (int i = 0; i < got.Length; i++) diff |= got[i] ^ want[i];
+                return diff == 0;
+            }
+            catch { return false; }
+        }
+
+        static JNode Without(JNode obj, string skip)
+        {
+            var r = JNode.NewObj();
+            if (obj == null || obj.Kind != JKind.Obj) return r;
+            foreach (var kv in obj.O) if (kv.Key != skip) r.O.Add(kv);
+            return r;
+        }
+
+        // ---------------- 版本 ----------------
+        public static string[] VTuple(string v)
+        {
+            string s = (v ?? "").Trim().ToLowerInvariant().TrimStart('v');
+            int dash = s.IndexOf('-');
+            if (dash >= 0) s = s.Substring(0, dash);
+            var parts = s.Split(new[] { '.', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var outp = new List<string>();
+            foreach (string part in parts)
+            {
+                int j = 0;
+                while (j < part.Length && part[j] >= '0' && part[j] <= '9') j++;
+                outp.Add(j > 0 ? part.Substring(0, j) : "0");
+            }
+            while (outp.Count < 3) outp.Add("0");
+            return outp.Count > 4 ? outp.GetRange(0, 4).ToArray() : outp.ToArray();
+        }
+
+        public static int CompareVersion(string a, string b)
+        {
+            string[] x = VTuple(a), y = VTuple(b);
+            int len = Math.Max(x.Length, y.Length);
+            for (int i = 0; i < len; i++)
+            {
+                BigInt hx = BigInt.Parse(i < x.Length ? x[i] : "0");
+                BigInt hy = BigInt.Parse(i < y.Length ? y[i] : "0");
+                int c = hx.CompareTo(hy);
+                if (c != 0) return c;
+            }
+            return 0;
+        }
+
+        // ---------------- 检查 ----------------
+        public static UpdateInfo Check()
+        {
+            Status = null; Detail = ""; Info = null;
+            string raw;
+            try
+            {
+                raw = GetText(ManifestUrl, CheckTimeoutMs);
+            }
+            catch (Exception ex)
+            {
+                Status = "net";
+                Detail = "连不上更新服务器（" + Short(ex) + "）";
+                return null;
+            }
+            JNode manifest;
+            try
+            {
+                manifest = J.Parse(raw);
+            }
+            catch (Exception ex)
+            {
+                Status = "json";
+                Detail = "更新清单不是合法 JSON（可能被网关或热点登录页改写了：" + Short(ex) + "）";
+                return null;
+            }
+            if (manifest == null || manifest.Kind != JKind.Obj)
+            {
+                Status = "json";
+                Detail = "更新清单格式不对（顶层不是对象）";
+                return null;
+            }
+            JNode appNode = manifest["app"];
+            string app = appNode == null ? null : appNode.AsStr(null);
+            if (app != AppKey)
+            {
+                Status = "app";
+                Detail = "拿到的是别的软件的清单（app=" + (app ?? "null") + "）";
+                return null;
+            }
+            if (!Verify(manifest))
+            {
+                Status = "sig";
+                Detail = "清单签名校验不通过，已按「没有更新」处理";
+                return null;
+            }
+            JNode verNode = manifest["version"];
+            string ver = verNode == null ? "0" : verNode.AsStr("0");
+            if (CompareVersion(ver, Cfg.Ver) <= 0)
+            {
+                Status = "same";
+                Detail = "已是最新版本（" + Cfg.Ver + "）";
+                return null;
+            }
+            Status = "newer";
+            Detail = "发现新版本 " + ver + "（当前 " + Cfg.Ver + "）";
+            var info = new UpdateInfo();
+            info.Version = ver;
+            JNode u = manifest["url"]; info.Url = u == null ? "" : u.AsStr("");
+            JNode sh = manifest["sha256"]; info.Sha256 = sh == null ? "" : sh.AsStr("");
+            JNode sz = manifest["size"]; info.Size = sz == null ? 0 : sz.AsLong(0);
+            JNode nd = manifest["notes"]; if (nd != null) info.Notes = nd.AsStrList();
+            JNode pd = manifest["published"]; info.Published = pd == null ? "" : pd.AsStr("");
+            JNode mnd = manifest["mandatory"]; info.Mandatory = (mnd != null && mnd.Kind == JKind.Bool && mnd.B);
+            Info = info;
+            return info;
+        }
+
+        static string Short(Exception ex)
+        {
+            string m = ex.Message;
+            if (m != null && m.Length > 120) m = m.Substring(0, 120) + "…";
+            return m;
+        }
+
+        static HttpWebRequest Request(string url, int timeoutMs)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = UA;
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            req.AllowAutoRedirect = true;
+            return req;
+        }
+
+        static string GetText(string url, int timeoutMs)
+        {
+            var req = Request(url, timeoutMs);
+            req.Accept = "application/json";
+            req.Headers["Cache-Control"] = "no-cache";     // 清单随发版变化，别让中间层缓存住
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var st = resp.GetResponseStream())
+            using (var ms = new MemoryStream())
+            {
+                var buf = new byte[8192];
+                int total = 0;
+                int n;
+                while ((n = st.Read(buf, 0, buf.Length)) > 0)
+                {
+                    ms.Write(buf, 0, n);
+                    total += n;
+                    if (total > 262144) break;
+                }
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
+        }
+
+        // ---------------- 下载 ----------------
+        public static string Download(UpdateInfo info, Action<long, long> progress, Func<bool> cancel)
+        {
+            string path = Path.Combine(Path.GetTempPath(),
+                AppKey + "-new-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".exe");
+            var sha = SHA256.Create();
+            long done = 0;
+            long want = info.Size;
+            try
+            {
+                var req = Request(info.Url, 30000);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var st = resp.GetResponseStream())
+                using (var f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    if (want <= 0 && resp.ContentLength > 0) want = resp.ContentLength;
+                    var buf = new byte[262144];
+                    int n;
+                    while ((n = st.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (cancel != null && cancel()) throw new OperationCanceledException("已取消");
+                        f.Write(buf, 0, n);
+                        sha.TransformBlock(buf, 0, n, buf, 0);
+                        done += n;
+                        if (progress != null) progress(done, want > 0 ? want : done);
+                    }
+                }
+                sha.TransformFinalBlock(new byte[0], 0, 0);
+            }
+            catch
+            {
+                TryDelete(path);
+                throw;
+            }
+            string got = ToHex(sha.Hash);
+            string wantHash = (info.Sha256 ?? "").Trim().ToUpperInvariant();
+            if (wantHash.Length > 0 && got != wantHash)
+            {
+                TryDelete(path);
+                throw new InvalidDataException("包校验失败（sha256 不一致），可能下载不完整，请重试");
+            }
+            if (info.Size > 0 && done != info.Size)
+            {
+                TryDelete(path);
+                throw new InvalidDataException("包大小不符（" + done + " ≠ " + info.Size + "），请重试");
+            }
+            return path;
+        }
+
+        static string ToHex(byte[] b)
+        {
+            var sb = new StringBuilder(b.Length * 2);
+            foreach (byte x in b) sb.Append(x.ToString("X2"));
+            return sb.ToString();
+        }
+
+        // ---------------- 替换 ----------------
+        public static string ExePath { get { return System.Windows.Forms.Application.ExecutablePath; } }
+
+        public static bool DirWritable(string dir)
+        {
+            try
+            {
+                string p = Path.Combine(dir, ".wtest" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                using (var f = new FileStream(p, FileMode.CreateNew, FileAccess.Write)) { f.WriteByte(0); }
+                File.Delete(p);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // 生成替换脚本并启动它，然后调用方应立即退出本进程（Windows 不允许覆盖运行中的 exe）
+        public static void InstallAndRestart(string newPath)
+        {
+            string cur = ExePath;
+            string dir = Path.GetDirectoryName(cur);
+            if (!DirWritable(dir))
+                throw new InvalidOperationException("程序目录没有写权限，请把软件放到自己可写的目录再更新");
+            string old = cur + ".old";
+            TryDelete(old);
+
+            string tmp = Path.GetTempPath();
+            string bat = Path.Combine(tmp, "update_" + AppKey + ".bat");
+            string failFlag = Path.Combine(tmp, "update_" + AppKey + ".fail");
+            TryDelete(failFlag);
+
+            // 必须用 UTF-8 写：首行 chcp 65001 之后 cmd 就按 UTF-8 解释后续所有行。
+            // 写成 GBK 的话中文路径会变乱码，move 直接 0 file(s) moved（实测过）。
+            var sb = new StringBuilder();
+            sb.Append("@echo off\r\n");
+            sb.Append("chcp 65001 >nul\r\n");
+            sb.Append("ping 127.0.0.1 -n 3 >nul\r\n");
+            sb.Append("move /y \"").Append(cur).Append("\" \"").Append(old).Append("\" >nul 2>&1\r\n");
+            sb.Append("if errorlevel 1 (echo 1>\"").Append(failFlag).Append("\" & exit /b 1)\r\n");
+            sb.Append("move /y \"").Append(newPath).Append("\" \"").Append(cur).Append("\" >nul 2>&1\r\n");
+            sb.Append("if errorlevel 1 (echo 2>\"").Append(failFlag).Append("\" & exit /b 2)\r\n");
+            sb.Append("start \"\" \"").Append(cur).Append("\"\r\n");
+            sb.Append("ping 127.0.0.1 -n 3 >nul\r\n");
+            sb.Append("del /q \"").Append(old).Append("\" >nul 2>&1\r\n");
+            sb.Append("del /q \"").Append(bat).Append("\" >nul 2>&1\r\n");
+            File.WriteAllText(bat, sb.ToString(), new UTF8Encoding(false));
+
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+            System.Diagnostics.Process.Start(psi);
+        }
+
+        // 上一次替换卡在哪一步：0=没有失败记录，1=旧程序改名失败，2=新包就位失败
+        public static int LastFail()
+        {
+            try
+            {
+                string p = Path.Combine(Path.GetTempPath(), "update_" + AppKey + ".fail");
+                if (!File.Exists(p)) return 0;
+                string v = File.ReadAllText(p, Encoding.UTF8).Trim();
+                int n;
+                return int.TryParse(v, out n) ? n : 0;
+            }
+            catch { return 0; }
+        }
+
+        public static void CleanFail()
+        {
+            TryDelete(Path.Combine(Path.GetTempPath(), "update_" + AppKey + ".fail"));
+        }
+
+        static void TryDelete(string p)
+        {
+            try { if (!string.IsNullOrEmpty(p) && File.Exists(p)) File.Delete(p); } catch { }
+        }
+
+        public static string SizeText(long b)
+        {
+            if (b <= 0) return "未知";
+            if (b >= 1048576) return (b / 1048576.0).ToString("0.0") + " MB";
+            return (b / 1024.0).ToString("0") + " KB";
+        }
+    }
+
+    // 只用来比较版本号里的数字段（.NET 4.0 的 long 解析对超长段会溢出）
+    internal struct BigInt : IComparable<BigInt>
+    {
+        public string Digits;
+        public static BigInt Parse(string s)
+        {
+            var t = (s ?? "0").TrimStart('0');
+            if (t.Length == 0) t = "0";
+            return new BigInt { Digits = t };
+        }
+        public int CompareTo(BigInt other)
+        {
+            if (Digits.Length != other.Digits.Length) return Digits.Length < other.Digits.Length ? -1 : 1;
+            return string.CompareOrdinal(Digits, other.Digits);
+        }
+    }
+}
