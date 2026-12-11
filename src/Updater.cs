@@ -8,7 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
-namespace LauncherCore
+namespace DshLauncher
 {
     // ---------------- 极简 JSON（够解析更新清单，且能按 Python 的规范重排成签名用的字节） ----------------
     internal enum JKind { Null, Bool, Num, Str, Arr, Obj }
