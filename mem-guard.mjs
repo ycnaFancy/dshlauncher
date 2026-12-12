@@ -23,6 +23,11 @@ function argOf(name, dflt) {
   return hit ? hit.slice(pref.length) : dflt;
 }
 const CDP = Number(argOf('cdp', '0'));
+// Explicit port. Preferred over --cdp for supervise mode: the launcher already knows
+// which port it passed to the app, so there is no reason to probe anything.
+const PORT = Math.max(0, Number(argOf('port', '0')) || 0);
+// Probing a port range is opt-in. Default behaviour is "use the port you were given".
+const ALLOW_SCAN = process.argv.includes('--scan');
 const INTERVAL = Math.max(20, Number(argOf('interval', '90'))) * 1000;
 const ONCE = process.argv.includes('--once');
 const SUPERVISE = process.argv.includes('--supervise');
@@ -419,15 +424,24 @@ async function discoverPorts() {
 const IDLE_EXIT_ROUNDS = 20; // 90s × 20 = 30min without any renderer → self-exit
 let idleRounds = 0;
 async function superviseLoop() {
-  log('supervise start scan=9300-9500 interval=' + INTERVAL / 1000 + 's minGrowth=' + (MIN_GROWTH / 1048576) +
+  log('supervise start port=' + (PORT || CDP || 'scan') + ' interval=' + INTERVAL / 1000 + 's minGrowth=' + (MIN_GROWTH / 1048576) +
       'MB forceEvery=' + (FORCE_EVERY ? FORCE_EVERY / 60000 : 0) + 'min log=' + LOG);
+  const fixedPort = PORT || CDP;
   for (;;) {
     let ports = [];
-    try { ports = await discoverPorts(); }
-    catch (e) { log('discover failed: ' + e.message); }
+    if (fixedPort) {
+      ports = [fixedPort];
+    } else if (ALLOW_SCAN) {
+      try { ports = await discoverPorts(); }
+      catch (e) { log('discover failed: ' + e.message); }
+    } else {
+      log('no port given: pass --port <n> (or --scan to probe a range), exiting');
+      releaseLock();
+      process.exit(2);
+    }
     if (!ports.length) {
       idleRounds++;
-      log('supervise: no app renderer on 9300-9500, waiting (' + idleRounds + '/' + IDLE_EXIT_ROUNDS + ')');
+      log('supervise: no app renderer on port ' + (fixedPort || 'scan') + ', waiting (' + idleRounds + '/' + IDLE_EXIT_ROUNDS + ')');
       if (idleRounds >= IDLE_EXIT_ROUNDS) { log('supervise: renderer gone for ' + idleRounds + ' rounds, exiting so the next launch can start a fresh guard'); releaseLock(); process.exit(0); }
     } else {
       idleRounds = 0;
