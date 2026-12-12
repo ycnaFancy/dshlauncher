@@ -1,8 +1,10 @@
-# DSH启动器 v4.1
+# DSH启动器 v5.5
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
+v5.3 感谢页可由底部「感谢页」按钮随时打开，deepy 用 happy 动画循环播放（45ms/帧，流畅不卡）；v5.2 起每个新版本首次启动弹一次（版本变化就重新出现，同一版本重启静默），固定 deepy 感谢页需手动关闭，不挡启动。
 v4.1 加了「检查更新」：自己验签、自己下载、自己换掉自己。
+v5.5 起默认位置找不到 DSH 时会弹窗让用户选 `DeepSeek Harness.exe`，选择结果写入 `launcher.ini` 的 `dsh_exe`，下次启动直接用。
 
 ## 目录里有什么
 
@@ -45,9 +47,14 @@ docs\             截图与图标样张（说明用，运行不需要）
 mascot=deepy     # 当前形象，deepy 或 clawd
 nx=682           # 水平位置（860×480 逻辑坐标，相对窗口客户区左上角）
 ny=274           # 垂直位置
+welcome_lastver=v5.5  # 上次弹过感谢页的版本；版本变化会再弹一次
+welcome_noremind=1  # 选过「不再提示」后静默
+welcome_starred=1   # 标记已 Star 后静默
+welcome_repo_url=   # 覆盖默认仓库地址（留空用内置地址）
+dsh_exe=             # 自定义 DeepSeek Harness.exe 路径；默认位置找不到时弹窗选择后写入
 ```
 
-三个键都可缺省：没有 `mascot` 就用 deepy，没有 `nx`/`ny` 或值越界就回日志区右下角的默认位（682,274）。
+以上键都可缺省：没有 `mascot` 就用 deepy，没有 `nx`/`ny` 或值越界就回日志区右下角的默认位（682,274）；没有欢迎页相关键就按首次启动弹一次处理。
 文件是纯 key=value，注释不保留（整行替换写回）。删掉文件等于全部恢复默认。
 
 ### 图标
@@ -57,7 +64,7 @@ exe 图标、标题栏图标、窗口内左上角小图标三处共用同一套�
 
 ## 启动流程（界面日志里就是这 8 步）
 
-1. 定位 `DeepSeek Harness.exe` —— 先看正在运行的进程，找不到再试安装目录
+1. 定位 `DeepSeek Harness.exe` —— 先读 `launcher.ini` 的 `dsh_exe`（用户自定义路径），再看正在运行的进程，找不到再试安装目录；默认位置都失败时弹窗让用户选，选完写回 `dsh_exe`
 2. 检查是否已经在运行 —— 在跑就把现有窗口拉到前台并最大化，然后结束，不重复拉起
 3. 准备 profile —— 取 exe 同目录的 `Fancy`（`Cfg.EnsureProfileDir()` 保证存在）；端口 9439 被占就顺延（上限 9500），并清掉上一轮的 `DevToolsActivePort`
 4. 拉起 DSH —— `--user-data-dir=<C> --remote-debugging-port=<端口> --no-proxy-server`，
@@ -72,6 +79,7 @@ exe 图标、标题栏图标、窗口内左上角小图标三处共用同一套�
 窗口一出现就先打印一段 `--- 环境自检 ---`，把三个变量摊开，只报事实不改行为：
 
 - **DeepSeek Harness** —— 找到就打印完整路径；找不到就列出全部查找过的位置。
+  先读 `launcher.ini` 的 `dsh_exe`：这是默认位置找不到时由用户弹窗选择的路径，存在且有效就直接使用。
   查找顺序：先看正在运行的 DSH 进程取 `.Path`，再扫四条候选（`%LOCALAPPDATA%\Programs\DeepSeek Harness\`、
   `\Programs\deepseek-harness\`、`%LOCALAPPDATA%\DeepSeek Harness\`、`%ProgramFiles%\DeepSeek Harness\`）。
   官方安装包默认落在第一条，所以正常装完即可；装到别的盘需要先把 DSH 跑起来一次。
@@ -152,7 +160,7 @@ width: 1280, height: 820, minWidth: 520, minHeight: 600,
 
 - 清单走 `http://114-55-151-46.sslip.io/updates/dshlauncher.json`，**明文 HTTP 是故意的** —— 安全性由签名提供，不靠传输层
 - 清单带 RSA-2048 签名（PKCS#1 v1.5 + SHA-256），公钥硬编码在 exe 里，签名覆盖除 `sig` 之外的全部字段
-- 版本号按数字段逐段比（`v4.1` = `4.1.0`，`v10.0` > `v9.9.9`），不比字符串
+- 版本号按数字段逐段比（`v5.0` = `5.0.0`，`v10.0` > `v9.9.9`），不比字符串
 - 下载边下边算 SHA-256，与清单的 `sha256` / `size` 对不上就删包报错，不装
 - 装的时候由脱离父进程的 `%TEMP%\update_dshlauncher.bat` 干：旧 exe 改名 `.old` → 新包 move 进来 → 起新 exe → 删 `.old`。**Windows 不允许覆盖运行中的 exe**，所以启动器派完脚本立刻退出
 - `.bat` 必须 UTF-8 写且首行 `chcp 65001`：写成 GBK 时中文路径变乱码，`move` 直接 0 file(s) moved（实测踩过）
@@ -173,7 +181,13 @@ width: 1280, height: 820, minWidth: 520, minHeight: 600,
 
 ## 版本
 
-- v4.1（当前）：加检查更新（验签 / 版本比对 / 下载校验 / 自替换重启）
+- v5.5（当前）：默认位置找不到 DSH 时弹窗让用户选实际路径，写入 `launcher.ini` 的 `dsh_exe`，下次启动优先使用
+- v5.4：happy 动画提速到 45ms/帧，消除卡顿感
+- v5.3：新增底部「感谢页」按钮可随时打开；感谢页 deepy 改为 happy 动画循环
+- v5.2：感谢页按版本触发，每更新一次自动弹一次
+- v5.1：感谢页放大，取消 5 秒自动关闭，改为手动关闭
+- v5.0：首次启动弹固定 deepy 感谢页（一键开仓库 / 标记 Star / 不再提示 / 点三次彩蛋，5 秒自动收起，不阻断启动），状态写入 launcher.ini
+- v4.1：加检查更新（验签 / 版本比对 / 下载校验 / 自替换重启）
 - v4.0：界面改成三格状态条 + 日志面板，吉祥物可全窗拖动
 - v3.9：就绪判据不再用绝对节点数卡阈值（5000 → 200），修小屏机器误报「渲染超时」
 - v2.8：加吉祥物（clawd / deepy 可切、可拖、动画、图标随形象变），三处图标统一

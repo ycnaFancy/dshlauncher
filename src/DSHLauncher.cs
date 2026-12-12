@@ -17,14 +17,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.5.0.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v4.1";
+        public const string Ver = "v5.5";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // mem-guard 的扫描窗口上界（9300-9500）
         public const int HostWaitSec = 150;
@@ -597,6 +597,13 @@ namespace DshLauncher
         public static string ResolveDsh()
         {
             TriedPaths.Clear();
+            // 用户自己选过并用对了的路径，优先级最高（非默认安装目录的用户）
+            string custom = "";
+            try { custom = Ini.Get("dsh_exe", ""); } catch { }
+            if (custom.Length > 0)
+            {
+                try { if (File.Exists(custom)) return custom; } catch { }
+            }
             foreach (var p in Process.GetProcessesByName("DeepSeek Harness"))
             {
                 try
@@ -936,13 +943,18 @@ namespace DshLauncher
             btnCheck.Click += (o, e) => { BeginCheckUpdate(false); };
             Controls.Add(btnCheck);
 
+            // v5.3：随时手动打开 deepy 感谢页
+            var btnThanks = Ghost("感谢页", P(284), P(438), P(72), P(24));
+            btnThanks.Click += (o, e) => { WelcomeForm.TryShow(this, true); };
+            Controls.Add(btnThanks);
+
             lblUpd = new Label();
             lblUpd.AutoSize = true;
             lblUpd.Text = "";
             lblUpd.ForeColor = Ui.Sub;
             lblUpd.BackColor = Color.Transparent;
             lblUpd.Font = new Font("Microsoft YaHei UI", 9f);
-            lblUpd.Location = new Point(L(284), P(441.5));
+            lblUpd.Location = new Point(L(364), P(441.5));
             Controls.Add(lblUpd);
 
             Paint += (o, e) =>
@@ -986,6 +998,8 @@ namespace DshLauncher
             {
                 Task.Run(() => { RefreshProcs(); });
                 BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗
+                // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
+                WelcomeForm.TryShow(this);
             };
         }
 
@@ -1367,6 +1381,37 @@ namespace DshLauncher
             if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; RefreshProcs(); })); } catch { } }
         }
 
+        // 定位失败时让用户在 UI 线程自己选 DeepSeek Harness.exe；选过一次写 ini，以后直接用
+        string AskDshPath()
+        {
+            string picked = null;
+            try
+            {
+                Invoke(new Action(() =>
+                {
+                    try
+                    {
+                        using (var ofd = new OpenFileDialog())
+                        {
+                            ofd.Title = "没在默认位置找到 DSH，请选择 DeepSeek Harness.exe";
+                            ofd.Filter = "DeepSeek Harness.exe|DeepSeek Harness.exe|所有文件|*.*";
+                            ofd.CheckFileExists = true;
+                            ofd.Multiselect = false;
+                            if (ofd.ShowDialog(this) == DialogResult.OK && File.Exists(ofd.FileName))
+                            {
+                                picked = ofd.FileName;
+                                try { Ini.Set("dsh_exe", picked); } catch { }
+                            }
+                        }
+                    }
+                    catch (Exception ex) { Log.W("选择路径失败：" + ex.Message, Log.KindBad); }
+                }));
+            }
+            catch { }
+            if (picked != null) Log.W("已用你选择的路径：" + picked, Log.KindGood);
+            return picked;
+        }
+
         void DoLaunch()
         {
             try
@@ -1377,12 +1422,13 @@ namespace DshLauncher
                 string exe = Procs.ResolveDsh();
                 if (exe == null)
                 {
-                    Log.W("未找到 DeepSeek Harness.exe", Log.KindBad);
+                    Log.W("未在默认位置找到 DeepSeek Harness.exe", Log.KindBad);
                     Log.W("查找过的位置：", Log.KindBad);
                     foreach (string t in Procs.TriedPaths) Log.W("  " + t, Log.KindBad);
                     Log.W("  以及当前所有正在运行的进程", Log.KindBad);
-                    Finish(false, "未装 DSH");
-                    return;
+                    Log.W("请在弹窗里选择 DeepSeek Harness.exe 的实际位置", Log.KindDim);
+                    exe = AskDshPath();
+                    if (exe == null) { Finish(false, "未装 DSH"); return; }
                 }
                 Cfg.DshExe = exe;
                 Log.W("已定位：" + exe, Log.KindGood);
