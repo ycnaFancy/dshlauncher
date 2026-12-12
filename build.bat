@@ -14,6 +14,24 @@ set RES=
 for %%f in (mascot\*.png) do set RES=!RES! /resource:%%f,%%~nf
 for %%f in (mascot\*.ico) do set RES=!RES! /resource:%%f,%%~nxf
 set RES=!RES! /resource:mem-guard.mjs,mem-guard.mjs
+rem 更新源地址不在源码里。三条回落，优先级从高到低：
+rem   1) 环境变量 DSH_UPDATE_BASE（生成临时 cs，编完即删，磁盘不留明文）
+rem   2) src\BuildConfig.local.cs（本机发布专用，已被 .gitignore 排除）
+rem   3) src\BuildConfig.template.cs（UpdateBase 为空 = 不检查更新）
+rem （!VAR! 是延迟展开，值里的 : / . 不会被 cmd 当元字符解析）
+set CFG=src\BuildConfig.template.cs
+set GEN=
+if not defined DSH_UPDATE_BASE goto trylocal
+set GEN=%TEMP%\dsl_buildconfig_%RANDOM%.cs
+echo namespace DshLauncher { internal static class BuildConfig { public const string UpdateBase = "!DSH_UPDATE_BASE!"; } }> "!GEN!"
+set CFG=!GEN!
+echo [i] update base from env: !DSH_UPDATE_BASE!
+goto cfged
+:trylocal
+if exist src\BuildConfig.local.cs (set CFG=src\BuildConfig.local.cs& echo [i] update base from src\BuildConfig.local.cs& goto cfged)
+echo [i] DSH_UPDATE_BASE not set and no BuildConfig.local.cs, update check disabled in this build
+:cfged
+
 taskkill /f /im "%OUT%" >nul 2>&1
 if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
 %CSC% /nologo /target:winexe /optimize+ /out:"%OUT%" ^
@@ -21,7 +39,8 @@ if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
   /r:System.Core.dll /r:System.Management.dll /r:System.Numerics.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs
+  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs %CFG%
+if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe
   if exist "%OUT%.old" move /y "%OUT%.old" "%OUT%" >nul

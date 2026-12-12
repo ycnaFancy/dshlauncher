@@ -17,16 +17,16 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.6.0.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.5";
+        public const string Ver = "v5.6";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
-        public const int CdpPortMax = 9500;        // mem-guard 的扫描窗口上界（9300-9500）
+        public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
         public const int StableGapMs = 400;
         public const int RenderWaitSec = 90;
@@ -146,7 +146,7 @@ namespace DshLauncher
         public static double FirstAtSec = -1;
         static readonly Stopwatch Clock = Stopwatch.StartNew();
 
-        // 对单个 pid 打针。失败不抛、不重试、不阻塞启动。
+        // 对单个 pid 打标记。失败不抛、不重试、不阻塞启动。
         public static bool One(int pid)
         {
             IntPtr h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
@@ -166,7 +166,7 @@ namespace DshLauncher
         }
 
         // 启动器自己也是 explorer 派生的，同样会被节流。必须在 Main 最前面调，
-        // 否则后面执行打针代码时自己已经在慢态里，落针延迟被自己拖长。
+        // 否则后面执行标记代码时自己已经在慢态里，生效延迟被自己拖长。
         public static void Self()
         {
             try { One(Process.GetCurrentProcess().Id); } catch { }
@@ -257,7 +257,7 @@ namespace DshLauncher
                     }
                     rounds++;
                     if (fresh > 0 && log != null && rounds <= 8)
-                        log("打针：第 " + rounds + " 轮新增 " + fresh + " 个进程（树共 " + ids.Count +
+                        log("标记：第 " + rounds + " 轮新增 " + fresh + " 个进程（树共 " + ids.Count +
                             "），累计写入 " + Applied + " 次，首批 " +
                             (FirstAtSec >= 0 ? FirstAtSec.ToString("0.00") + "s" : "-"));
                     try { Thread.Sleep(300); } catch { break; }
@@ -1213,8 +1213,22 @@ namespace DshLauncher
             try { BeginInvoke(a); } catch { }
         }
 
+        // launcher.ini 的 check_update=0 可彻底关掉启动时的静默自查（隐私政策承诺的关闭选项）。
+        // 手动点「检查更新」按钮不受这个开关影响 —— 那是用户明确发起的动作。
+        static bool AutoCheckEnabled()
+        {
+            try
+            {
+                string v = Ini.Get("check_update", "1");
+                return !(v == "0" || string.Equals(v, "off", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(v, "false", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return true; }
+        }
+
         void BeginCheckUpdate(bool silent)
         {
+            if (silent && !AutoCheckEnabled()) return;
             if (checking) return;
             checking = true;
             if (!btnCheck.IsDisposed) btnCheck.Enabled = false;
@@ -1253,10 +1267,12 @@ namespace DshLauncher
                     return;
                 }
                 bool same = st == "same";
-                SetUpd(same ? "已是最新" : "检查失败", same ? Ui.Sub : Ui.Red);
-                Log.W(detail, same ? Log.KindDim : Log.KindBad);
+                bool config = st == "config";
+                bool calm = same || config;
+                SetUpd(same ? "已是最新" : (config ? "未配置更新源" : "检查失败"), calm ? Ui.Sub : Ui.Red);
+                Log.W(detail, calm ? Log.KindDim : Log.KindBad);
                 if (!silent) UiPost(() => MessageBox.Show(this, detail, "检查更新", MessageBoxButtons.OK,
-                    same ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
+                    calm ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
             });
         }
 
@@ -1511,7 +1527,7 @@ namespace DshLauncher
                 spawnedHost = child;
                 Log.W("已拉起，pid=" + child.Id, Log.KindGood);
 
-                // 拉起后立刻打针：节流在 3-4 秒后接管，这一批必须抢在前面。
+                // 拉起后立刻标记：节流在 3-4 秒后接管，这一批必须抢在前面。
                 // 只用 Toolhelp 按父 pid 收子进程，不扫命令行（更快，也不会误抓别的实例）。
                 Log.W("第 4b 步：解除电源节流（对整棵新进程树）", Log.KindDim);
                 StartBoost(child.Id);
@@ -1654,7 +1670,7 @@ namespace DshLauncher
                       "，标题「" + okState.Title + "」", Log.KindGood);
                 double total = startedAt > DateTime.MinValue ? (DateTime.Now - startedAt).TotalSeconds : 0;
                 if (PowerBoost.FirstAtSec >= 0)
-                    Log.W("电源节流：首批落针 " + PowerBoost.FirstAtSec.ToString("0.00") + "s，累计写入 " + PowerBoost.Applied +
+                    Log.W("电源节流：首批生效 " + PowerBoost.FirstAtSec.ToString("0.00") + "s，累计写入 " + PowerBoost.Applied +
                           " 次，失败 " + PowerBoost.Failed + " 次（多为进程已退出，不影响启动）", Log.KindDim);
                 else
                     Log.W("电源节流：一次都没写进去（失败 " + PowerBoost.Failed + " 次），本轮按原速跑", Log.KindDim);
@@ -1744,7 +1760,7 @@ namespace DshLauncher
                 }
                 Cfg.NodeExe = node;
                 var psi = new ProcessStartInfo(node);
-                psi.Arguments = "\"" + Cfg.GuardFile + "\" --supervise --interval 90 --min-growth 30 --force-every 3";
+                psi.Arguments = "\"" + Cfg.GuardFile + "\" --port " + Cfg.CdpPort + " --supervise --interval 90 --min-growth 30 --force-every 3";
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
@@ -1752,7 +1768,7 @@ namespace DshLauncher
                 var p = Process.Start(psi);
                 guardProc = p;
                 if (p != null)
-                    Log.W("看门狗已拉起 pid=" + p.Id + "（interval=90s minGrowth=30MB forceEvery=3min）", Log.KindGood);
+                    Log.W("看门狗已拉起 pid=" + p.Id + "（port=" + Cfg.CdpPort + " interval=90s minGrowth=30MB forceEvery=3min）", Log.KindGood);
                 else
                     Log.W("看门狗未启动：Process.Start 返回空", Log.KindDim);
             }
@@ -1763,7 +1779,7 @@ namespace DshLauncher
         }
 
         // 电源节流看护：300ms 一轮把整棵新进程树摘出后台调度类，直到就绪或失败收尾。
-        // 这是「启动器侧打针」的全部实现，不依赖任何外部 exe。
+        // 这是「启动器侧标记」的全部实现，不依赖任何外部 exe。
         void StartBoost(int rootPid)
         {
             try
@@ -1771,15 +1787,15 @@ namespace DshLauncher
                 List<int> first = PowerBoost.Tree(rootPid);
                 int hit = 0;
                 foreach (int pid in first) if (PowerBoost.One(pid)) hit++;
-                Log.W("打针：首批 " + first.Count + " 个进程，写入 " + hit + " 个，落针 " +
+                Log.W("标记：首批 " + first.Count + " 个进程，写入 " + hit + " 个，生效 " +
                       (PowerBoost.FirstAtSec >= 0 ? PowerBoost.FirstAtSec.ToString("0.00") + "s" : "-"),
                       hit > 0 ? Log.KindGood : Log.KindDim);
                 PowerBoost.Watch(rootPid, delegate () { return !busy; }, delegate (string s) { Log.W(s, Log.KindDim); });
             }
             catch (Exception ex)
             {
-                // 打针失败不阻塞启动：退化成本来的慢启动，功能不受影响。
-                Log.W("打针跳过：" + ex.Message, Log.KindDim);
+                // 标记失败不阻塞启动：退化成本来的慢启动，功能不受影响。
+                Log.W("标记跳过：" + ex.Message, Log.KindDim);
             }
         }
     }internal static class Program
@@ -1788,7 +1804,7 @@ namespace DshLauncher
         static void Main()
         {
             // 第一件事：把自己摘出节流。explorer 派生的进程在 3-4 秒后被按后台调度类接管，
-            // 到那时再执行下面的打针逻辑，等于让打针代码自己在慢态里爬。
+            // 到那时再执行下面的标记逻辑，等于让标记代码自己在慢态里爬。
             PowerBoost.Self();
             Dpi.Enable();
             Application.EnableVisualStyles();

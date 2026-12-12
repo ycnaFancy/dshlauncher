@@ -1,0 +1,99 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 记录构建来源
+        shell: pwsh
+        run: |
+          "commit = $env:GITHUB_SHA" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "ref    = $env:GITHUB_REF" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: 写入更新源（vars.DSH_UPDATE_BASE）
+        shell: pwsh
+        env:
+          UPDATE_BASE: ${{ vars.DSH_UPDATE_BASE }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_BASE)) {
+            if ($env:GITHUB_REF -like "refs/tags/*") {
+              throw "发布构建缺少 vars.DSH_UPDATE_BASE。这样编出来的 exe 里 UpdateBase 为空，用户端「检查更新」永远显示「未配置更新源」，等于把服务器推送更新关掉。请先在 Settings -> Secrets and variables -> Actions -> Variables 里配好再打 tag。"
+            }
+            "[i] 未配置 vars.DSH_UPDATE_BASE：本次产物不含更新源，检查更新显示「未配置」" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          $body = @(
+            "namespace DshLauncher",
+            "{",
+            "    internal static class BuildConfig",
+            "    {",
+            "        public const string UpdateBase = `"$($env:UPDATE_BASE)`";",
+            "    }",
+            "}"
+          )
+          Set-Content -Path src/BuildConfig.local.cs -Value $body -Encoding utf8NoBOM
+          "[i] 更新源已写入 src/BuildConfig.local.cs（该文件不入库）" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: 校验看门狗脚本语法
+        shell: pwsh
+        run: |
+          node --check mem-guard.mjs
+          "mem-guard.mjs syntax ok" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: 编译（.NET Framework 4.x 的 csc.exe）
+        shell: cmd
+        run: build.bat
+
+      - name: 校验产物元数据并算摘要
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dshlauncher.exe)) { throw "构建没有产出 dshlauncher.exe" }
+          $v = (Get-Item dshlauncher.exe).VersionInfo
+          "FileVersion     = " + $v.FileVersion
+          "FileDescription = " + $v.FileDescription
+          "ProductName     = " + $v.ProductName
+          "ProductVersion  = " + $v.ProductVersion
+          # 期望值用 code point 拼出来（D S H 启 动 器），不依赖本文件的中文编码，
+          # 避免 runner 的 PowerShell 用非 UTF-8 代码页读脚本时断言误判。
+          $expect = [string]::Concat([char]0x44,[char]0x53,[char]0x48,[char]0x542F,[char]0x52A8,[char]0x5668)
+          if ($v.ProductName     -ne $expect) { throw "ProductName mismatch: got [$($v.ProductName)], want [$expect]" }
+          if ($v.FileDescription -ne $expect) { throw "FileDescription mismatch: got [$($v.FileDescription)], want [$expect]" }
+          $h = (Get-FileHash dshlauncher.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  dshlauncher.exe" | Out-File -Encoding ascii dshlauncher.exe.sha256
+          "sha256 = $h" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dshlauncher-${{ github.sha }}
+          path: |
+            dshlauncher.exe
+            dshlauncher.exe.sha256
+          if-no-files-found: error
+
+      - name: 附到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          # 幂等：tag 重推或手动重跑时不因为 release 已存在而失败
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dshlauncher.exe dshlauncher.exe.sha256 --clobber
+          } else {
+            gh release create $tag dshlauncher.exe dshlauncher.exe.sha256 --title $tag --notes "Build from ${{ github.sha }}"
+          }

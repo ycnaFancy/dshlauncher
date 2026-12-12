@@ -285,7 +285,25 @@ namespace DshLauncher
     {
         // 清单地址与 app key 必须与 _tools/publish.py 发出去的一致
         public const string AppKey = "dshlauncher";
-        public static string ManifestUrl = "http://114-55-151-46.sslip.io/updates/" + AppKey + ".json";
+
+        // 更新源地址不在源码里，由 build.bat 注入：优先环境变量 DSH_UPDATE_BASE（生成临时 cs，
+        // 编完即删），其次 src\BuildConfig.local.cs（本机发布专用，已 gitignore），
+        // 都没有则回落 src\BuildConfig.template.cs（UpdateBase 为空）。
+        // 仓库里不含任何真实地址，也不含 IP。运行时还可用 launcher.ini 的 update_url= 覆盖。
+        public static string UpdateBase { get { return BuildConfig.UpdateBase; } }
+
+        // launcher.ini 的 update_url 优先（自建镜像 / 内网 / fork 改自己服务器，
+        // 都不必重编译）。留空则用上面的默认域名。
+        public static string ManifestUrl
+        {
+            get
+            {
+                string o = "";
+                try { o = Ini.Get("update_url", ""); } catch { }
+                if (o != null && o.Trim().Length > 0) return o.Trim().TrimEnd('/') + "/updates/" + AppKey + ".json";
+                return UpdateBase + "/updates/" + AppKey + ".json";
+            }
+        }
         public const string UA = "update-check/1";
         public const int CheckTimeoutMs = 8000;
 
@@ -412,9 +430,26 @@ namespace DshLauncher
         }
 
         // ---------------- 检查 ----------------
+        // 更新源没配好（占位符 / 空）就不发请求：直接报 config，
+        // 免得用户看到一句「连不上更新服务器」去查网络。
+        public static bool Configured()
+        {
+            string u = UpdateBase;
+            if (string.IsNullOrEmpty(u)) return false;
+            if (u.IndexOf("NOT_SET", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static UpdateInfo Check()
         {
             Status = null; Detail = ""; Info = null;
+            if (!Configured())
+            {
+                Status = "config";
+                Detail = "未配置更新源：在 launcher.ini 里加 update_url=你的地址，或用 DSH_UPDATE_BASE 环境变量重新构建";
+                return null;
+            }
             string raw;
             try
             {
