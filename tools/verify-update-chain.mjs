@@ -19,8 +19,16 @@
 //   node tools/verify-update-chain.mjs --expect v5.6.2      # 断言清单版本不低于它（发版自检用）
 //   node tools/verify-update-chain.mjs --proxy system      # 默认直连，与客户端 net_proxy=direct 一致
 //   node tools/verify-update-chain.mjs --no-fetch          # 只验本地清单文件，不联网
+//   node tools/verify-update-chain.mjs --lenient-net       # 网络类失败降为警告（CI 用）
 //
 // 退出码：0 通过 / 1 校验失败 / 2 网络或参数问题
+//
+// 为什么要有 --lenient-net：
+//   GitHub 的 runner 在境外，更新源是境内自建服务器。跑 CI 的那台机器连不上，
+//   不代表用户机器连不上 —— 拿它卡发版是错的判据（实测：本机同一条命令 exit 0，
+//   CI 上 exit 1，两边差异只在网络位置）。所以 CI 用宽松档：网络类失败只记警告，
+//   仍然判红的只剩「静态可判」的东西 —— 公钥与源码不一致、清单取到了但验签不过、
+//   app 字段不匹配、清单不是合法 JSON。发版机（有真实网络）保持严格档。
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -60,6 +68,7 @@ const EXPECT = typeof arg('expect', '') === 'string' ? arg('expect', '') : '';
 const EXPECT_SOFT = typeof arg('expect-soft', '') === 'string' ? arg('expect-soft', '') : '';
 const PROXY = arg('proxy', 'direct');
 const NO_FETCH = arg('no-fetch', false) === true;
+const LENIENT_NET = arg('lenient-net', false) === true;
 const FILE_ARG = typeof arg('file', '') === 'string' ? arg('file', '') : '';
 
 let failed = 0;
@@ -68,6 +77,11 @@ function ok(msg) { console.log('  [ok]   ' + msg); }
 function bad(msg) { console.log('  [FAIL] ' + msg); failed++; }
 function warn(msg) { console.log('  [warn] ' + msg); warned++; }
 function info(msg) { console.log('         ' + msg); }
+// 网络类失败：严格档判红，宽松档（CI）只警告 —— 理由见文件头的 --lenient-net 说明。
+function netBad(msg) {
+  if (LENIENT_NET) warn('[网络] ' + msg + '（--lenient-net：跑 CI 的机器到更新源的连通性问题，不阻断发版）');
+  else bad(msg);
+}
 
 // ---------- 1. 公钥与源码一致 ----------
 function checkPubkeyMatchesSource() {
@@ -242,8 +256,14 @@ if (FILE_ARG) {
     }
   }
   if (raw === null) {
-    bad('所有候选地址都取不到清单：' + (last && last.message ? last.message : '未知'));
-    process.exit(2);
+    // 严格档：exit 2（网络问题）；宽松档：记警告，后面不再谈验签，退出码仍为 0。
+    const why = (last && last.message) ? last.message : '未知';
+    if (LENIENT_NET) {
+      warn('[网络] 所有候选地址都取不到清单：' + why + '（--lenient-net：不阻断发版，请在本机跑一遍严格档确认链路）');
+    } else {
+      bad('所有候选地址都取不到清单：' + why);
+      process.exit(2);
+    }
   }
   if (cands.length > 1 && usedUrl !== cands[0]) info('首个候选失败，备用地址生效 —— 说明 DNS 那条路现在不通');
 }
@@ -282,11 +302,14 @@ if (raw !== null) {
         const len = Number(head.headers.get('content-length') || 0);
         ok('安装包可达 HTTP ' + head.status + (len ? '，' + len + ' 字节' : ''));
         if (len && manifest.size && len !== manifest.size) warn('包大小 ' + len + ' 与清单 size ' + manifest.size + ' 不一致');
-      } else {
+      } else if (head.status === 404 || head.status === 410) {
+        // 清单指向一个不存在的包：服务器明确回答了，这是真的断，宽松档也判红。
         bad('安装包不可达 HTTP ' + head.status + '：' + manifest.url);
+      } else {
+        netBad('安装包请求返回 HTTP ' + head.status + '：' + manifest.url);
       }
     } catch (e) {
-      bad('安装包请求失败：' + (e && e.message ? e.message : e));
+      netBad('安装包请求失败：' + (e && e.message ? e.message : e));
     }
   }
 }
