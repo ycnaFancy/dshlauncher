@@ -1,4 +1,4 @@
-# DSH启动器 v5.6.2
+# DSH启动器 v5.6.3
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -52,7 +52,7 @@ docs\             截图与图标样张（说明用，运行不需要）
 mascot=deepy     # 当前形象，deepy 或 clawd
 nx=682           # 水平位置（860×480 逻辑坐标，相对窗口客户区左上角）
 ny=274           # 垂直位置
-welcome_lastver=v5.6.2  # 上次弹过感谢页的版本；版本变化会再弹一次
+welcome_lastver=v5.6.3  # 上次弹过感谢页的版本；版本变化会再弹一次
 welcome_noremind=1  # 选过「不再提示」后静默
 welcome_starred=1   # 标记已 Star 后静默
 welcome_repo_url=   # 覆盖默认仓库地址（留空用内置地址）
@@ -201,6 +201,26 @@ width: 1280, height: 820, minWidth: 520, minHeight: 600,
 
 发布流程（维护者本地执行，不在仓库内）：算包摘要 → 写清单 → 用清单私钥签名 → 上传 exe 与清单 → 回验签名/哈希。私钥只由维护者保管，不进仓库、不随程序分发。
 
+### 更新链路自检
+
+更新这条路最怕的不是报错，是**静默断掉**：清单还指着上一个版本的包，用户点「检查更新」显示「已是最新」，谁都不会发现。
+所以仓库里带一个自检脚本，每次构建都跑一遍：
+
+    node tools\verify-update-chain.mjs
+
+它做的事和客户端一模一样：取清单 → 规范化 JSON（键按 Ordinal 排序、无空格）→ 用 `src\Updater.cs` 里那把公钥做 PKCS#1 v1.5 + SHA-256 验签 → 按数字段比版本 → HEAD 一下安装包确认可达、大小与清单一致。
+
+几条刻意的设计：
+
+- **公钥不是抄一份，是对着源码断言一份**。脚本会读 `src\Updater.cs` 的 `N_HEX` / `E` 逐字符比对；哪天换了密钥却忘了同步脚本，自检当场红。
+- **默认直连，和客户端 `net_proxy=direct` 同口径**。要按系统代理跑加 `--proxy system`。
+- **清单地址不写死在脚本里**：`--url` > `src\BuildConfig.local.cs` 的 `UpdateBase` > 环境变量 `DSH_UPDATE_BASE`。
+- 退出码 `0` 通过 / `1` 校验失败 / `2` 网络或参数问题。
+
+CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）用 `--expect-soft` 传本次构建版本号：
+**清单版本落后只警告**（清单是人工跑 `publish.py` 更新的，滞后是常态，不该卡住 release），
+但**取不到清单 / 验签不过 / 安装包 404 一律让构建红** —— 那是真的断了。
+
 ## Code signing policy
 
 **当前状态**：`dshlauncher.exe` 尚未签名，Windows 首次运行会提示「未知发布者」。
@@ -222,7 +242,8 @@ width: 1280, height: 820, minWidth: 520, minHeight: 600,
 
 ## 版本
 
-- v5.6.2（当前）：修复看门狗两处失效——① 渲染页 URL 判据只认 `app-shell:`，当前宿主用 `dsh-app:`，导致每轮都以「no app page target」提前返回、一次都没回收过内存；② 启动器在第 8 步用 `DevToolsActivePort` 纠正调试端口后没有同步看门狗，看门狗一直盯旧端口空转到 30 分钟自退。现在端口一变就重起看门狗，看门狗自己也会读 `--profile` 下的 `DevToolsActivePort` 兜底，且「空转」改为按「本轮有没有 app 页面应答」计数
+- v5.6.3（当前）：新增 `tools\verify-update-chain.mjs` 与 CI 的「自检更新链路」步骤——每次构建都去拉一次真实清单，验 RSA 签名、比版本、探安装包可达；网络不通 / 验签不过 / 包 404 一律让构建红，清单版本落后只警告。这样「发版了却没人能更新到」不会再静默很久。
+- v5.6.2：修复看门狗两处失效——① 渲染页 URL 判据只认 `app-shell:`，当前宿主用 `dsh-app:`，导致每轮都以「no app page target」提前返回、一次都没回收过内存；② 启动器在第 8 步用 `DevToolsActivePort` 纠正调试端口后没有同步看门狗，看门狗一直盯旧端口空转到 30 分钟自退。现在端口一变就重起看门狗，看门狗自己也会读 `--profile` 下的 `DevToolsActivePort` 兜底，且「空转」改为按「本轮有没有 app 页面应答」计数
 - v5.6.1：检查更新改为多候选地址重试（域名解析失败自动换 IP 直连）；分类提示「域名解析失败」与「服务器不可达」；请求默认绕过系统代理（新增 `net_proxy` 键）；修复设了 `update_url` 却被判「未配置更新源」的问题
 - v5.6：看门狗改为由启动器显式传端口（不再自行扫描端口段）；新增 `check_update=0` 可关掉启动时静默自查；README 补齐构建、隐私与签名策略
 - v5.5：默认位置找不到 DSH 时弹窗让用户选实际路径，写入 `launcher.ini` 的 `dsh_exe`，下次启动优先使用

@@ -51,7 +51,29 @@ jobs:
         shell: pwsh
         run: |
           node --check mem-guard.mjs
-          "mem-guard.mjs syntax ok" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          node --check tools/verify-update-chain.mjs
+          "mem-guard.mjs / verify-update-chain.mjs syntax ok" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      # 每次构建都去拉一次真实清单：验签 + 比版本 + 探包可达。
+      # 这一步要证明的是「用户点检查更新，这条路现在还通」。
+      # 清单由人工跑 _tools/publish.py 更新，所以版本落后只警告不红
+      # （--expect-soft）；但网络不通、验签不过、包 404 一律红 —— 那是真的断了。
+      - name: 自检更新链路
+        shell: pwsh
+        run: |
+          $src = Get-Content src/DSHLauncher.cs -Raw
+          $m = [regex]::Match($src, 'const string Ver = "(v[0-9][^"]*)"')
+          $built = if ($m.Success) { $m.Groups[1].Value } else { "" }
+          "本次构建版本 = $built" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if ([string]::IsNullOrWhiteSpace($env:DSH_UPDATE_BASE_CHECK)) {
+            # 上面那步没写 BuildConfig.local.cs（vars 未配置），自检无源可查
+            "[skip] 没有更新源，跳过更新链路自检" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          node tools/verify-update-chain.mjs --expect-soft $built
+          if ($LASTEXITCODE -ne 0) { throw "更新链路自检失败：清单取不到 / 验签不过 / 安装包 404" }
+        env:
+          DSH_UPDATE_BASE_CHECK: ${{ vars.DSH_UPDATE_BASE }}
 
       - name: 编译（.NET Framework 4.x 的 csc.exe）
         shell: cmd
