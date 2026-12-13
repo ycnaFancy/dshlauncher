@@ -31,6 +31,11 @@ const ALLOW_SCAN = process.argv.includes('--scan');
 const INTERVAL = Math.max(20, Number(argOf('interval', '90'))) * 1000;
 const ONCE = process.argv.includes('--once');
 const SUPERVISE = process.argv.includes('--supervise');
+// 2026-12-13: the launcher may correct the debugging port AFTER this guard is started
+// (it reads DevToolsActivePort from its profile dir when the launch argument looks wrong).
+// Without the profile this guard could only ever watch the port it was born with,
+// log "no app renderer" every 90s and self-exit after 30min having reclaimed nothing.
+const PROFILE = argOf('profile', '');
 const MAX_MISSES = Math.max(1, Number(argOf('max-misses', '10')));
 // 2026-11-29: browser-level Page.reload is DISABLED by default. It was added as a
 // "self-heal" for a wedged renderer, but the observed effect was the opposite:
@@ -61,6 +66,11 @@ const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 const LOG = argOf('log', path.join(SELF_DIR, 'logs', 'mem-guard.log'));
 const LOCK = argOf('lock', path.join(path.dirname(LOG), 'mem-guard-' + (SUPERVISE ? 'auto' : CDP) + '.lock'));
 
+// 2026-12-13: the renderer target URL was dsh-app://app/ on the build measured here
+// (v5.6.1 host), while this guard only matched app-shell://. Every round therefore
+// bailed out at "no app-shell page target" and the reclaimer never ran once.
+// Match both schemes; the older one stays because earlier host builds used it.
+const APP_URL = /^(dsh-app|app-shell):/;
 // A second guard on the same renderer would double-GC it every tick. Whoever holds
 // the lock wins; a stale lock (dead or recycled pid) is taken over.
 function pidAlive(pid) {
@@ -83,6 +93,16 @@ function takeLock() {
   try { fs.mkdirSync(path.dirname(LOCK), { recursive: true }); fs.writeFileSync(LOCK, process.pid + ' ' + MY_TAG); } catch {}
   return true;
 }
+// Port the host actually bound, as recorded by the host itself.
+function readActivePort() {
+  if (!PROFILE) return 0;
+  try {
+    const first = String(fs.readFileSync(path.join(PROFILE, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0].trim();
+    const n = Number(first);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch { return 0; }
+}
+
 function releaseLock() {
   if (readLock().pid === process.pid) { try { fs.unlinkSync(LOCK); } catch {} }
 }
@@ -368,7 +388,7 @@ async function round() {
       if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
       continue;
     }
-    if (pages.some((p) => /^app-shell:/.test(p.url || ''))) break;
+    if (pages.some((p) => APP_URL.test(p.url || ''))) break;
     if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
   }
   if (!pages.length) {
@@ -376,8 +396,8 @@ async function round() {
     log('no page targets'); return;
   }
   consecutiveMisses = 0;
-  const appPages = pages.filter((p) => /^app-shell:/.test(p.url || ''));
-  if (!appPages.length) { log('no app-shell page target (skipped ' + pages.length + ' non-app pages)'); return; }
+  const appPages = pages.filter((p) => APP_URL.test(p.url || ''));
+  if (!appPages.length) { log('no app page target (skipped ' + pages.length + ' non-app pages)'); return; }
   for (const p of appPages) {
     try { await reclaim(p, CDP); failCounts.delete(CDP + ':' + p.id); }
     catch (e) { await noteReclaimFailure(p, CDP, e); }
@@ -401,11 +421,12 @@ function tcpOpen(port, ms) {
   });
 }
 // The app renderer page is served on a loopback CDP port and its target URL is
-// app-shell://app/... ; nothing else on this machine answers that shape.
+// dsh-app://app/ (current builds) or app-shell://app/ (older builds); nothing
+// else on this machine answers that shape.
 async function isAppPort(port) {
   try {
     const pages = await listPagesOn(port);
-    return pages.some((t) => /^app-shell:/.test(t.url || ''));
+    return pages.some((t) => APP_URL.test(t.url || ''));
   } catch { return false; }
 }
 async function discoverPorts() {
@@ -426,8 +447,15 @@ let idleRounds = 0;
 async function superviseLoop() {
   log('supervise start port=' + (PORT || CDP || 'scan') + ' interval=' + INTERVAL / 1000 + 's minGrowth=' + (MIN_GROWTH / 1048576) +
       'MB forceEvery=' + (FORCE_EVERY ? FORCE_EVERY / 60000 : 0) + 'min log=' + LOG);
-  const fixedPort = PORT || CDP;
+  let fixedPort = PORT || CDP;
   for (;;) {
+    // Fallback only: the launcher restarts this guard when it corrects the port, so this
+    // path exists for the case where a guard survives from an older launch. It must NOT
+    // preempt a port the launcher just handed over - a stale DevToolsActivePort from the
+    // previous run would otherwise win over the correct one - so the switch happens only
+    // after a round that saw no app page at all.
+    const livePort = readActivePort();
+    if (livePort && !fixedPort) fixedPort = livePort;
     let ports = [];
     if (fixedPort) {
       ports = [fixedPort];
@@ -439,23 +467,39 @@ async function superviseLoop() {
       releaseLock();
       process.exit(2);
     }
-    if (!ports.length) {
-      idleRounds++;
-      log('supervise: no app renderer on port ' + (fixedPort || 'scan') + ', waiting (' + idleRounds + '/' + IDLE_EXIT_ROUNDS + ')');
-      if (idleRounds >= IDLE_EXIT_ROUNDS) { log('supervise: renderer gone for ' + idleRounds + ' rounds, exiting so the next launch can start a fresh guard'); releaseLock(); process.exit(0); }
-    } else {
-      idleRounds = 0;
-    }
+    // Misses are counted by "did any app page answer", not by "was a port in the list".
+    // An explicit --port made the list non-empty every round, so the old counter never
+    // advanced and a guard watching a dead port spun forever instead of self-exiting:
+    // the failure looked like a silent no-op every 90s, not like the 30min exit below.
+    let sawApp = false;
     for (const p of ports) {
       let pages;
       try { pages = await listPagesOn(p); }
       catch (e) { log('supervise port ' + p + ' list failed: ' + e.message); continue; }
-      const appPages = pages.filter((pg) => /^app-shell:/.test(pg.url || ''));
-      if (!appPages.length) { log('port ' + p + ': no app-shell page target (skipped ' + pages.length + ' non-app pages)'); continue; }
+      const appPages = pages.filter((pg) => APP_URL.test(pg.url || ''));
+      if (!appPages.length) { log('port ' + p + ': no app page target (skipped ' + pages.length + ' non-app pages)'); continue; }
+      sawApp = true;
       for (const pg of appPages) {
         try { await reclaim(pg, p); failCounts.delete(p + ':' + pg.id); }
         catch (e) { await noteReclaimFailure(pg, p, e); }
       }
+    }
+    if (!sawApp) {
+      idleRounds++;
+      log('supervise: no app page on ' + (fixedPort || 'scan') + ', waiting (' + idleRounds + '/' + IDLE_EXIT_ROUNDS + ')');
+      // Second line of defence behind the launcher restarting this guard: if a stale
+      // DevToolsActivePort exists, follow the port the host actually recorded.
+      if (livePort && livePort !== fixedPort) {
+        log('switching to ' + livePort + ' (DevToolsActivePort)');
+        fixedPort = livePort;
+      }
+      if (idleRounds >= IDLE_EXIT_ROUNDS) {
+        log('supervise: no app page for ' + idleRounds + ' rounds, exiting so the next launch can start a fresh guard');
+        releaseLock();
+        process.exit(0);
+      }
+    } else {
+      idleRounds = 0;
     }
     if (ONCE) { log('supervise once done, exiting'); return; }
     await new Promise((r) => setTimeout(r, INTERVAL));
