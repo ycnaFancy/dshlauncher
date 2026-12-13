@@ -17,14 +17,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.6.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.6.1.0")]
+[assembly: System.Reflection.AssemblyVersion("5.6.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.6.2.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.6.1";
+        public const string Ver = "v5.6.2";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -810,6 +810,9 @@ namespace DshLauncher
         DateTime startedAt = DateTime.MinValue;
         Process spawnedHost;
         Process guardProc;
+        // 看门狗被拉起时用的端口。第 8 步可能用 DevToolsActivePort 纠正 Cfg.CdpPort，
+        // 纠正后必须让看门狗跟上，否则它一直盯旧端口，一路空转到 idle 自退。
+        int guardPort;
         bool anyLog;
 
         int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
@@ -1600,6 +1603,7 @@ namespace DshLauncher
                             {
                                 Log.W("CDP 拒绝连接，DevToolsActivePort 显示实际端口 " + real + "，切换过去", Log.KindBad);
                                 Cfg.CdpPort = real;
+                                RestartGuard();
                                 refused = 0;
                                 continue;
                             }
@@ -1763,13 +1767,16 @@ namespace DshLauncher
                 }
                 Cfg.NodeExe = node;
                 var psi = new ProcessStartInfo(node);
-                psi.Arguments = "\"" + Cfg.GuardFile + "\" --port " + Cfg.CdpPort + " --supervise --interval 90 --min-growth 30 --force-every 3";
+                psi.Arguments = "\"" + Cfg.GuardFile + "\" --port " + Cfg.CdpPort +
+                                " --profile \"" + Cfg.ProfileDir + "\"" +
+                                " --supervise --interval 90 --min-growth 30 --force-every 3";
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
                 psi.WorkingDirectory = Cfg.ExeDir;
                 var p = Process.Start(psi);
                 guardProc = p;
+                guardPort = Cfg.CdpPort;
                 if (p != null)
                     Log.W("看门狗已拉起 pid=" + p.Id + "（port=" + Cfg.CdpPort + " interval=90s minGrowth=30MB forceEvery=3min）", Log.KindGood);
                 else
@@ -1779,6 +1786,20 @@ namespace DshLauncher
             {
                 Log.W("看门狗未启动：" + ex.Message, Log.KindDim);
             }
+        }
+
+        // 端口在启动过程中被纠正（第 8 步读 DevToolsActivePort）后，看门狗必须换端口重起。
+        // 不重起的话它永远盯着拉起时那个端口：每 90 秒记一次「no app renderer」，
+        // 累计 20 轮（30 分钟）后自己退出，期间一次内存都不回收。
+        void RestartGuard()
+        {
+            if (guardPort == Cfg.CdpPort) return;
+            Log.W("看门狗端口从 " + guardPort + " 改为 " + Cfg.CdpPort + "，重起看门狗", Log.KindDim);
+            try { if (guardProc != null && !guardProc.HasExited) guardProc.Kill(); } catch { }
+            try { guardProc = null; } catch { }
+            // 锁文件按 tag=auto 让位：旧进程必须真的死掉，否则新进程拿到锁就直接退出。
+            Procs.KillGuard();
+            StartGuard();
         }
 
         // 电源节流看护：300ms 一轮把整棵新进程树摘出后台调度类，直到就绪或失败收尾。
