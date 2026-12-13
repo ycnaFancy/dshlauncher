@@ -293,16 +293,104 @@ namespace DshLauncher
         public static string UpdateBase { get { return BuildConfig.UpdateBase; } }
 
         // launcher.ini 的 update_url 优先（自建镜像 / 内网 / fork 改自己服务器，
-        // 都不必重编译）。留空则用上面的默认域名。
+        // 都不必重编译）。留空则用编译期注入的默认更新源。
         public static string ManifestUrl
         {
             get
             {
-                string o = "";
-                try { o = Ini.Get("update_url", ""); } catch { }
-                if (o != null && o.Trim().Length > 0) return o.Trim().TrimEnd('/') + "/updates/" + AppKey + ".json";
-                return UpdateBase + "/updates/" + AppKey + ".json";
+                List<string> u = ManifestUrls();
+                return u.Count > 0 ? u[0] : "";
             }
+        }
+
+        // 清单地址的候选列表，按顺序尝试。
+        //
+        // 之所以要有多个：sslip.io / nip.io 这类「把 IPv4 编进域名」的服务，NS 在境外，
+        // 国内 DNS 会偶发解析不到（同一域名本机 6 轮 x 5 个解析器全绿，但用户侧仍报过
+        // 「连不上更新服务器」）。这两个服务的主机名逐字符就是一个点分 IP，所以可以按
+        // 规则直接还原成 IP 直连，源码里不需要写死任何地址。
+        public static List<string> ManifestUrls()
+        {
+            var list = new List<string>();
+            string o = "";
+            try { o = Ini.Get("update_url", ""); } catch { }
+            o = (o ?? "").Trim();
+            if (o.Length > 0)
+            {
+                // 用户显式指定了地址：只走它，不做任何改写。
+                list.Add(o.TrimEnd('/') + "/updates/" + AppKey + ".json");
+                return list;
+            }
+            string b = (UpdateBase ?? "").Trim();
+            if (b.Length == 0 || b.IndexOf("NOT_SET", StringComparison.OrdinalIgnoreCase) >= 0) return list;
+            return AltUrls(b.TrimEnd('/') + "/updates/" + AppKey + ".json");
+        }
+
+        // 原地址 + 可能的 IP 直连后备（顺序即优先级，已去重）
+        static List<string> AltUrls(string url)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrEmpty(url)) return list;
+            list.Add(url);
+            try
+            {
+                Uri u = new Uri(url);
+                string alt = DashIp(u.Host);
+                if (alt != null && alt.Length > 0 && !string.Equals(alt, u.Host, StringComparison.OrdinalIgnoreCase))
+                {
+                    var ub = new UriBuilder(u);
+                    ub.Host = alt;
+                    string t = ub.Uri.ToString();
+                    if (!list.Contains(t)) list.Add(t);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        // a-b-c-d.sslip.io / a-b-c-d.nip.io -> a.b.c.d；其余一律返回 null。
+        // 只按服务自身的命名规则换算，不含任何具体地址。
+        static string DashIp(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return null;
+            int dot = host.IndexOf('.');
+            if (dot <= 0) return null;
+            string head = host.Substring(0, dot);
+            string tailPart = host.Substring(dot + 1).ToLowerInvariant();
+            if (tailPart != "sslip.io" && tailPart != "nip.io") return null;
+            string[] p = head.Split('-');
+            if (p.Length != 4) return null;
+            var sb = new StringBuilder(15);
+            for (int i = 0; i < 4; i++)
+            {
+                int v;
+                if (!int.TryParse(p[i], NumberStyles.None, CultureInfo.InvariantCulture, out v)) return null;
+                if (v < 0 || v > 255) return null;
+                if (i > 0) sb.Append('.');
+                sb.Append(v.ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        static string HostOf(string url)
+        {
+            try { return new Uri(url).Host; } catch { return url; }
+        }
+
+        // DNS 解析失败要单独认出来：它跟「服务器没开 / 网络不通」不是一回事，
+        // 提示混在一起用户就会去查防火墙。
+        static bool IsDns(Exception ex)
+        {
+            WebException w = ex as WebException;
+            if (w != null && (w.Status == WebExceptionStatus.NameResolutionFailure
+                || w.Status == WebExceptionStatus.ProxyNameResolutionFailure)) return true;
+            System.Net.Sockets.SocketException so = ex.InnerException as System.Net.Sockets.SocketException;
+            if (so != null)
+            {
+                return so.SocketErrorCode == System.Net.Sockets.SocketError.HostNotFound
+                    || so.SocketErrorCode == System.Net.Sockets.SocketError.NoData;
+            }
+            return false;
         }
         public const string UA = "update-check/1";
         public const int CheckTimeoutMs = 8000;
@@ -328,6 +416,9 @@ namespace DshLauncher
         public static string Status = null;
         public static string Detail = "";
         public static UpdateInfo Info = null;
+
+        // 这一次清单是从哪个地址拿到的（走备用地址时用于日志与提示）
+        public static string Via = "";
 
         // ---------------- 签名 ----------------
         static byte[] Hex(string hex)
@@ -434,9 +525,12 @@ namespace DshLauncher
         // 免得用户看到一句「连不上更新服务器」去查网络。
         public static bool Configured()
         {
-            string u = UpdateBase;
-            if (string.IsNullOrEmpty(u)) return false;
-            if (u.IndexOf("NOT_SET", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            // 先看有没有可用候选：launcher.ini 的 update_url 也算数。
+            // 旧实现只看编译期注入的 UpdateBase，于是「设置了 update_url 却没重编译」的
+            // 用户会被判成未配置，连请求都不发。
+            List<string> urls = ManifestUrls();
+            if (urls.Count == 0) return false;
+            string u = urls[0];
             return u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                 || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
         }
@@ -450,17 +544,57 @@ namespace DshLauncher
                 Detail = "未配置更新源：在 launcher.ini 里加 update_url=你的地址，或用 DSH_UPDATE_BASE 环境变量重新构建";
                 return null;
             }
-            string raw;
-            try
+            // 逐个候选试，第一个成功的就用。每个候选各自超时，避免一个死地址吃掉整个等待。
+            List<string> cands = ManifestUrls();
+            if (cands.Count == 0)
             {
-                raw = GetText(ManifestUrl, CheckTimeoutMs);
-            }
-            catch (Exception ex)
-            {
-                Status = "net";
-                Detail = "连不上更新服务器（" + Short(ex) + "）";
+                Status = "config";
+                Detail = "未配置更新源：在 launcher.ini 里加 update_url=你的地址，或用 DSH_UPDATE_BASE 环境变量重新构建";
                 return null;
             }
+            string raw = null;
+            string used = null;
+            Exception last = null;
+            bool anyDns = false;
+            foreach (string cand in cands)
+            {
+                try
+                {
+                    raw = GetText(cand, CheckTimeoutMs);
+                    used = cand;
+                    last = null;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                    if (IsDns(ex)) anyDns = true;
+                }
+            }
+            if (last != null || raw == null)
+            {
+                Status = "net";
+                string hosts = "";
+                for (int i = 0; i < cands.Count; i++)
+                {
+                    if (i > 0) hosts += " / ";
+                    hosts += HostOf(cands[i]);
+                }
+                if (anyDns)
+                {
+                    Detail = "连不上更新服务器：域名解析失败（" + hosts + "），已试过 " + cands.Count
+                        + " 个地址，包括直连 IP。请检查 DNS 或稍后再试（" + Short(last) + "）";
+                }
+                else
+                {
+                    Detail = "连不上更新服务器（" + hosts + "，已试过 " + cands.Count + " 个地址）："
+                        + (last == null ? "未知原因" : Short(last));
+                    if (cands.Count == 1)
+                        Detail += "。可在 launcher.ini 里加 update_url=你的镜像地址换源";
+                }
+                return null;
+            }
+            Via = used;
             JNode manifest;
             try
             {
@@ -521,6 +655,22 @@ namespace DshLauncher
             return m;
         }
 
+        // 代理策略。默认直连：HttpWebRequest 不设 Proxy 时会读系统代理设置，
+        // 而用户机器上常见的「代理软件退出、系统代理项还留着」会让所有请求直接失败，
+        // 报的还是「连不上更新服务器」，跟网络真不通分不开。
+        // 需要走代理（例如换了境外镜像）时在 launcher.ini 写 net_proxy=system。
+        static bool UseSystemProxy()
+        {
+            try
+            {
+                string v = Ini.Get("net_proxy", "direct");
+                return string.Equals(v, "system", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(v, "1", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(v, "on", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
         static HttpWebRequest Request(string url, int timeoutMs)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
@@ -528,6 +678,7 @@ namespace DshLauncher
             req.Timeout = timeoutMs;
             req.ReadWriteTimeout = timeoutMs;
             req.AllowAutoRedirect = true;
+            if (!UseSystemProxy()) req.Proxy = null;
             return req;
         }
 
@@ -563,8 +714,22 @@ namespace DshLauncher
             long want = info.Size;
             try
             {
-                var req = Request(info.Url, 30000);
-                using (var resp = (HttpWebResponse)req.GetResponse())
+                // 下载地址同样走候选：清单里写的是域名，域名解析不通时直连 IP 取包。
+                List<string> dl = AltUrls(info.Url);
+                HttpWebResponse resp0 = null;
+                Exception dlErr = null;
+                foreach (string u in dl)
+                {
+                    try
+                    {
+                        var rq = Request(u, 30000);
+                        resp0 = (HttpWebResponse)rq.GetResponse();
+                        break;
+                    }
+                    catch (Exception e1) { dlErr = e1; }
+                }
+                if (resp0 == null) throw dlErr ?? new WebException("下载地址不可达");
+                using (var resp = resp0)
                 using (var st = resp.GetResponseStream())
                 using (var f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
                 {

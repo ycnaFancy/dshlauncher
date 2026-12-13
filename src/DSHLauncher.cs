@@ -17,14 +17,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.6.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.6.1.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.6";
+        public const string Ver = "v5.6.1";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1252,6 +1252,9 @@ namespace DshLauncher
                     checking = false;
                     if (!btnCheck.IsDisposed) { try { BeginInvoke(new Action(() => { btnCheck.Enabled = true; })); } catch { } }
                 }
+                // 走了备用地址就说一声：这类问题最怕「用户说连不上、我们查不出是哪一步」
+                if (!string.IsNullOrEmpty(Updater.Via) && Updater.Via != Updater.ManifestUrl)
+                    Log.W("清单经由备用地址取到：" + Updater.Via, Log.KindDim);
                 if (st == "newer" && info != null)
                 {
                     SetUpd("发现 " + info.Version, Ui.Blue);
