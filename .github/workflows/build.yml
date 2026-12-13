@@ -70,8 +70,23 @@ jobs:
             "[skip] 没有更新源，跳过更新链路自检" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
             exit 0
           }
-          node tools/verify-update-chain.mjs --expect-soft $built
-          if ($LASTEXITCODE -ne 0) { throw "更新链路自检失败：清单取不到 / 验签不过 / 安装包 404" }
+          # 输出全量进 step summary：失败时不用点进日志翻，summary 里就能看到是哪一步红的
+          $out = node tools/verify-update-chain.mjs --expect-soft $built 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { "    $_" }
+          "### 更新链路自检（node exit=$code）" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          $out | ForEach-Object { "    $_" } | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          # 退出码要分开看，两者含义完全不同：
+          #   1 = 清单取到了但校验不过（验签失败 / app 不匹配 / 安装包不可达）→ 真的断了，红。
+          #   2 = 清单本身取不到（DNS / 超时 / 连接被拒）→ 这是**跑 CI 的这台机器**到自建服务器的
+          #       连通性问题，不代表用户机器连不上。GitHub runner 在境外，自建服务器在国内，
+          #       这条路径本来就不稳；拿它卡发版是错的判据。所以只警告。
+          #       要人工确认时看 summary 里的候选地址与失败原因。
+          if ($code -eq 2) {
+            "[warn] 清单取不到：按 runner 到自建服务器的连通性问题处理，不阻断发版。要确认链路真的通，在本机跑一次同样的命令。" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          if ($code -ne 0) { throw "更新链路自检失败（node exit=$code）：清单取到了但校验不过，看上面的输出" }
         env:
           DSH_UPDATE_BASE_CHECK: ${{ vars.DSH_UPDATE_BASE }}
 
