@@ -216,10 +216,15 @@ width: 1280, height: 820, minWidth: 520, minHeight: 600,
 - **默认直连，和客户端 `net_proxy=direct` 同口径**。要按系统代理跑加 `--proxy system`。
 - **清单地址不写死在脚本里**：`--url` > `src\BuildConfig.local.cs` 的 `UpdateBase` > 环境变量 `DSH_UPDATE_BASE`。
 - 退出码 `0` 通过 / `1` 校验失败 / `2` 网络或参数问题。
+- **`--lenient-net`**：网络类失败（连不上更新源、包探测超时）降为警告，退出码仍 0。给 CI 用，见下。
 
-CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）用 `--expect-soft` 传本次构建版本号：
-**清单版本落后只警告**（清单是人工跑 `publish.py` 更新的，滞后是常态，不该卡住 release），
-但**取不到清单 / 验签不过 / 安装包 404 一律让构建红** —— 那是真的断了。
+CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走的是宽松档：
+`--expect-soft $built --lenient-net`。口径分两层：
+
+- **只警告不判红**：清单版本落后（`--expect-soft`，清单人工更新、滞后是常态）、网络类失败（`--lenient-net`，跑 CI 的 runner 在境外、更新源在境内，这台机器连不上不代表用户连不上）。
+- **一律判红**：公钥与源码不一致、清单取到但验签不过、`app` 字段不匹配、安装包 404。这四条都是静态可判的，跟网络位置无关。
+
+两边分工：CI 负责「代码里的更新链路逻辑没被改坏」，发版机（有真实网络）跑不带 `--lenient-net` 的严格档，负责「这条路现在还通」。
 
 ## Code signing policy
 
