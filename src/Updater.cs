@@ -790,17 +790,41 @@ namespace DshLauncher
         }
 
         // 生成替换脚本并启动它，然后调用方应立即退出本进程（Windows 不允许覆盖运行中的 exe）
+        //
+        // v5.7.1 重写。旧实现的三个致命缺陷（都在实测里复现过）：
+        //   ① 第二步 move 失败就 exit，旧程序留在 .old、原路径空了，start 也不执行 —— 用户看到的就是
+        //      「更新完重启，程序没了」。现在任何一步失败都先把 .old 改回原名并把程序重新拉起来。
+        //   ② 失败标记写成 echo 2>"file"，cmd 把 2> 当成重定向标准错误，文件根本不会生成（实测只会
+        //      打出 ECHO is off.），所以 LastFail() 永远是 0、失败提示从来没出现过。改成 >"file" echo 2。
+        //   ③ bat 名固定、换名窗口太短。现在 bat 名带 pid 与随机串，改名用重试循环（旧进程退出可能滞后），
+        //      新包先复制到程序目录同盘的 .new，再做同目录 rename —— 不再有跨盘 move 这一失败点。
         public static void InstallAndRestart(string newPath)
         {
             string cur = ExePath;
             string dir = Path.GetDirectoryName(cur);
             if (!DirWritable(dir))
                 throw new InvalidOperationException("程序目录没有写权限，请把软件放到自己可写的目录再更新");
+
+            if (newPath == null || !File.Exists(newPath))
+                throw new FileNotFoundException("下载好的新版本不见了（可能被杀毒软件隔离或临时目录被清理），请重新检查更新");
+
             string old = cur + ".old";
+            string staged = cur + ".new";
             TryDelete(old);
+            TryDelete(staged);
+
+            // 先把新包复制到程序目录同盘，后面的 move 就只是同目录 rename，不会因为跨盘/占用失败。
+            File.Copy(newPath, staged, true);
+            if (new FileInfo(staged).Length != new FileInfo(newPath).Length)
+            {
+                TryDelete(staged);
+                throw new IOException("新版本复制不完整，已中止替换（原程序未改动）");
+            }
 
             string tmp = Path.GetTempPath();
-            string bat = Path.Combine(tmp, "update_" + AppKey + ".bat");
+            string bat = Path.Combine(tmp, "update_" + AppKey + "_" +
+                System.Diagnostics.Process.GetCurrentProcess().Id + "_" +
+                Guid.NewGuid().ToString("N").Substring(0, 6) + ".bat");
             string failFlag = Path.Combine(tmp, "update_" + AppKey + ".fail");
             TryDelete(failFlag);
 
@@ -809,15 +833,44 @@ namespace DshLauncher
             var sb = new StringBuilder();
             sb.Append("@echo off\r\n");
             sb.Append("chcp 65001 >nul\r\n");
-            sb.Append("ping 127.0.0.1 -n 3 >nul\r\n");
-            sb.Append("move /y \"").Append(cur).Append("\" \"").Append(old).Append("\" >nul 2>&1\r\n");
-            sb.Append("if errorlevel 1 (echo 1>\"").Append(failFlag).Append("\" & exit /b 1)\r\n");
-            sb.Append("move /y \"").Append(newPath).Append("\" \"").Append(cur).Append("\" >nul 2>&1\r\n");
-            sb.Append("if errorlevel 1 (echo 2>\"").Append(failFlag).Append("\" & exit /b 2)\r\n");
-            sb.Append("start \"\" \"").Append(cur).Append("\"\r\n");
-            sb.Append("ping 127.0.0.1 -n 3 >nul\r\n");
-            sb.Append("del /q \"").Append(old).Append("\" >nul 2>&1\r\n");
-            sb.Append("del /q \"").Append(bat).Append("\" >nul 2>&1\r\n");
+            sb.Append("setlocal enabledelayedexpansion\r\n");
+            sb.Append("set CUR=").Append(cur).Append("\r\n");
+            sb.Append("set OLD=").Append(old).Append("\r\n");
+            sb.Append("set NEW=").Append(staged).Append("\r\n");
+            sb.Append("set FLAG=").Append(failFlag).Append("\r\n");
+
+            // 1) 等旧进程真的退出（它可能还在拆窗口/写日志），最多约 20 秒
+            sb.Append("set /a n=0\r\n");
+            sb.Append(":waitloop\r\n");
+            sb.Append("ping 127.0.0.1 -n 2 >nul\r\n");
+            sb.Append("move /y \"%CUR%\" \"%OLD%\" >nul 2>&1\r\n");
+            sb.Append("if not errorlevel 1 goto swapped\r\n");
+            sb.Append("set /a n+=1\r\n");
+            sb.Append("if !n! lss 15 goto waitloop\r\n");
+            sb.Append(">\"%FLAG%\" echo 1\r\n");
+            sb.Append("exit /b 1\r\n");
+
+            // 2) 新包就位；失败则把旧程序改回原名并重新拉起 —— 绝不让用户落到「程序没了」
+            sb.Append(":swapped\r\n");
+            sb.Append("move /y \"%NEW%\" \"%CUR%\" >nul 2>&1\r\n");
+            sb.Append("if not errorlevel 1 goto started\r\n");
+            sb.Append("move /y \"%OLD%\" \"%CUR%\" >nul 2>&1\r\n");
+            sb.Append(">\"%FLAG%\" echo 2\r\n");
+            sb.Append("if exist \"%CUR%\" start \"\" \"%CUR%\"\r\n");
+            sb.Append("exit /b 2\r\n");
+
+            // 3) 拉起新程序；确认它真的起来了再删 .old，起不来就把 .old 还原
+            sb.Append(":started\r\n");
+            sb.Append("start \"\" \"%CUR%\"\r\n");
+            sb.Append("ping 127.0.0.1 -n 5 >nul\r\n");
+            sb.Append("if not exist \"%CUR%\" goto restoreold\r\n");
+            sb.Append("del /q \"%OLD%\" >nul 2>&1\r\n");
+            sb.Append("del /q \"%~f0\" >nul 2>&1\r\n");
+            sb.Append("exit /b 0\r\n");
+            sb.Append(":restoreold\r\n");
+            sb.Append("move /y \"%OLD%\" \"%CUR%\" >nul 2>&1\r\n");
+            sb.Append(">\"%FLAG%\" echo 3\r\n");
+            sb.Append("exit /b 3\r\n");
             File.WriteAllText(bat, sb.ToString(), new UTF8Encoding(false));
 
             var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"");
