@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.7.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.7.1.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.7.0";
+        public const string Ver = "v5.7.1";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1219,7 +1219,8 @@ namespace DshLauncher
             SelfCheck();
             int lastFail = Updater.LastFail();
             if (lastFail == 1) Log.W("上次更新替换失败：旧程序改名失败（可能没有写权限或被占用），当前仍是旧版本", Log.KindBad);
-            else if (lastFail == 2) Log.W("上次更新替换失败：新包就位失败，当前仍是旧版本", Log.KindBad);
+            else if (lastFail == 2) Log.W("上次更新替换失败：新包就位失败，已把旧程序还原并重新拉起，当前仍是旧版本", Log.KindBad);
+            else if (lastFail == 3) Log.W("上次更新：新程序拉起失败，已把旧程序还原，当前仍是旧版本", Log.KindBad);
             if (lastFail != 0) Updater.CleanFail();
             Log.W("点击「启动」开始", Log.KindDim);
             Shown += (o, e) =>
@@ -1875,12 +1876,33 @@ namespace DshLauncher
                 Log.W("第 7 步：等待 DSH 窗口出现（最多 " + Cfg.HostWaitSec + " 秒）", Log.KindDim);
                 Process host = null;
                 int waitMs = 0;
+                bool diedEarly = false;
                 while (waitMs < Cfg.HostWaitSec * 1000)
                 {
                     host = Procs.FindHost();
                     if (host != null) break;
+                    // 只在窗口还没出现时算「早死」：那时它一定没跑到能用的状态。
+                    // 3 秒判据只能抓立即崩溃，Electron 加载十几秒后再崩的抓不到 —— 这里补上。
+                    try { if (child.HasExited) { diedEarly = true; break; } } catch { }
                     Thread.Sleep(150);
                     waitMs += 150;
+                }
+                if (diedEarly)
+                {
+                    int code2 = -1;
+                    try { code2 = child.ExitCode; } catch { }
+                    Log.W("DSH 在窗口出现前就退出了，退出码 " + code2, Log.KindBad);
+                    if (movedArchive != null)
+                    {
+                        Takeover.RollBack(movedArchive);
+                        Log.W("接管后早退：已回退归档，改用归档原样重试一次", Log.KindBad);
+                        retryNoTakeover = true;
+                        try { RestartGuard(); } catch { }
+                        DoLaunch();
+                        return;
+                    }
+                    Finish(false, "早退 " + code2);
+                    return;
                 }
                 if (host == null)
                 {

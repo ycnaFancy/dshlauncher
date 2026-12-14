@@ -134,6 +134,31 @@ namespace DshLauncher
             }
         }
 
+// 解包目录的 package.json 版本 vs 归档的版本：不一致时提醒，但**不阻止接管**。
+        // v5.7.0 的用途就是让用户优先跑打过补丁的 app\ 目录，所以这里只报事实。
+        static string AppVersionNote(string appDir)
+        {
+            try
+            {
+                string pkg = Path.Combine(appDir, "package.json");
+                if (!File.Exists(pkg)) return "";
+                string raw = File.ReadAllText(pkg);
+                // 不引 JSON 库，取第一个 "version" 字段的值就够了
+                int k = raw.IndexOf("\"version\"", StringComparison.Ordinal);
+                if (k < 0) return "";
+                int c = raw.IndexOf(':', k);
+                if (c < 0) return "";
+                int q1 = raw.IndexOf('"', c + 1);
+                if (q1 < 0) return "";
+                int q2 = raw.IndexOf('"', q1 + 1);
+                if (q2 < 0) return "";
+                string ver = raw.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                if (ver.Length == 0) return "";
+                return "；解包目录版本 " + ver + "（接管后跑的是这份代码）";
+            }
+            catch { return ""; }
+        }
+
         // 只报事实，供环境自检用；不改任何东西
         public static string Describe(string dshExe)
         {
@@ -165,7 +190,7 @@ namespace DshLauncher
                     if (appOk) return "app\\ 解包目录可用，app.asar 已改名（最近：" + disabled + "）→ 从解包目录启动";
                     return "app.asar 与解包目录同时不可用，DSH 可能起不来";
                 }
-                if (appOk) return "app.asar 仍在（优先加载它）+ 解包目录完整；接管开关=" + (Enabled ? "开，下次点启动会改掉归档名" : "关");
+                if (appOk) return "app.asar 仍在（优先加载它）+ 解包目录完整；接管开关=" + (Enabled ? "开，下次点启动会改掉归档名" : "关") + AppVersionNote(Path.Combine(res, AppDirName));
                 return "app.asar 仍在，解包目录不完整（不接管，照旧用归档）";
             }
             catch (Exception ex) { return "读取失败：" + ex.Message; }
