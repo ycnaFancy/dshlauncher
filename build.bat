@@ -39,7 +39,7 @@ if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
   /r:System.Core.dll /r:System.Management.dll /r:System.Numerics.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs %CFG%
+  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs %CFG%
 if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe

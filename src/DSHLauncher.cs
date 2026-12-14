@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.6.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.6.4.0")]
+[assembly: System.Reflection.AssemblyVersion("5.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.7.0.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.6.4";
+        public const string Ver = "v5.7.0";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1033,6 +1033,8 @@ namespace DshLauncher
         DateTime startedAt = DateTime.MinValue;
         Process spawnedHost;
         Process guardProc;
+        // app.asar 接管后秒退时，回退归档并重跑一次（第二次不接管）。
+        bool retryNoTakeover;
         // 看门狗被拉起时用的端口。第 8 步可能用 DevToolsActivePort 纠正 Cfg.CdpPort，
         // 纠正后必须让看门狗跟上，否则它一直盯旧端口，一路空转到 idle 自退。
         int guardPort;
@@ -1789,6 +1791,25 @@ namespace DshLauncher
                 }
                 catch { }
 
+                // 3b：Electron 优先加载 resources\app.asar，其次才是 resources\app 解包目录。
+                // 想把解包目录里的代码用上，就得在拉起之前把归档改名让路。
+                // 这一步失败、或者判断出解包目录不完整，都只是"不接管"，照旧从归档启动。
+                Log.W("第 3b 步：检查 app.asar 归档接管", Log.KindDim);
+                string movedArchive = null;
+                if (retryNoTakeover)
+                {
+                    Log.W("重试轮：跳过接管，按归档原样启动", Log.KindDim);
+                }
+                else
+                {
+                    try { movedArchive = Takeover.TakeOver(exe); }
+                    catch (Exception tex)
+                    {
+                        Log.W("接管流程出错（" + tex.GetType().Name + " " + tex.Message + "），本轮继续用归档", Log.KindBad);
+                        movedArchive = null;
+                    }
+                }
+
                 Log.W("第 4 步：拉起 DSH 进程", Log.KindDim);
                 var psi = new ProcessStartInfo(exe);
                 psi.Arguments = "--user-data-dir=\"" + profile + "\" --remote-debugging-port=" + Cfg.CdpPort + " --no-proxy-server";
@@ -1834,6 +1855,17 @@ namespace DshLauncher
                         Log.W("DSH 在 3 秒内退出了，退出码 " + code, Log.KindBad);
                         if (code == 9)
                             Log.W("退出码 9 是 Electron 秒退：多半是 profile 目录不可写，或继承的 ELECTRON_RUN_AS_NODE 没被清掉", Log.KindBad);
+                        // 本轮改过归档名：先把归档改回去，再用归档原样重跑一次。
+                        // 重试轮不接管，所以最坏情况就退回到"和以前一模一样"的启动路径。
+                        if (movedArchive != null)
+                        {
+                            Takeover.RollBack(movedArchive);
+                            Log.W("接管后秒退：已回退归档，改用归档原样重试一次", Log.KindBad);
+                            retryNoTakeover = true;
+                            try { RestartGuard(); } catch { }
+                            DoLaunch();
+                            return;
+                        }
                         Finish(false, "秒退 " + code);
                         return;
                     }
@@ -2026,6 +2058,10 @@ namespace DshLauncher
             }
             if (!File.Exists(Cfg.GuardFile))
                 Log.W("  mem-guard.mjs：缺失，看门狗会跳过（不影响启动）", Log.KindNormal);
+
+            // 4) app.asar 归档 vs 解包目录：Electron 优先读归档，所以"改了 app\\ 却没生效"是常态
+            string asarState = Takeover.Describe(dsh);
+            Log.W("  app.asar：" + asarState, asarState.IndexOf("不完整", StringComparison.Ordinal) >= 0 ? Log.KindBad : Log.KindNormal);
 
             Log.W("--- 自检结束 ---", Log.KindDim);
         }
