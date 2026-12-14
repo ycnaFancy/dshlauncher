@@ -28,7 +28,7 @@ build.bat clawd    :: exe 图标 = clawd（橙狼）
 1. 检查 `csc.exe`、`mascot\m.deepy.ico`、`src\DSHLauncher.cs` 是否存在，缺一个就退出。
 2. 把 `mascot\*.png`、`mascot\*.ico`、`mem-guard.mjs` 全部作为嵌入资源编进 exe（`/resource:`）。
 3. 按下面的顺序确定更新源地址，生成 `BuildConfig` 参与编译。
-4. 调 `csc.exe` 编译 5 个源文件（`DSHLauncher.cs`、`Mascot.cs`、`Ini.cs`、`Updater.cs`、`WelcomeForm.cs`）+ `BuildConfig`。
+4. 调 `csc.exe` 编译 6 个源文件（`DSHLauncher.cs`、`Mascot.cs`、`Ini.cs`、`Updater.cs`、`WelcomeForm.cs`、`Takeover.cs`）+ `BuildConfig`。
 5. 编失败就把旧 exe 还原回去，不会留下半成品。
 
 ## 更新源地址怎么进构建
@@ -60,4 +60,8 @@ build.bat clawd    :: exe 图标 = clawd（橙狼）
 dshlauncher.exe
 ```
 
-起来之后看三处：日志区是否打印 `--- 环境自检 ---`、点「启动」能否把 DSH 拉起来、底部「检查更新」的状态行。
+起来之后看四处：日志区是否打印 `--- 环境自检 ---`（第 4 段是 `app.asar` 的状态）、点「启动」能否把 DSH 拉起来、底部「检查更新」的状态行、以及 `DSH-Launch.log` 里有没有「第 3b 步：检查 app.asar 归档接管」这一行。
+
+## 接管逻辑的离线验证
+
+`Takeover.cs` 只依赖 `Ini.Get` 与 `Log.W`，可以脱开主窗体单独编一个 exe 跑：在同目录造一份 `resources\app.asar`（随便写点内容）与 `resources\app\{package.json, lib\main.js}`，然后分别验四种情形 —— 正常接管后归档消失、回退后归档回来、解包目录缺 `lib\main.js` 时不接管、同一秒内二次接管加 `-2` 后缀。编的时候不要把 `src\Ini.cs` 一起带上（测试桩里已经有一份 `Ini`，会撞 `CS0101`）。
