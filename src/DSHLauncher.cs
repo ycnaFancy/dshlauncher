@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -17,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.6.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.6.3.0")]
+[assembly: System.Reflection.AssemblyVersion("5.6.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.6.4.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.6.3";
+        public const string Ver = "v5.6.4";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -43,6 +44,9 @@ namespace DshLauncher
             ProfileDir = Path.Combine(ExeDir, "Fancy");
             LogFile = Path.Combine(ExeDir, "DSH-Launch.log");
             GuardFile = Path.Combine(ExeDir, "mem-guard.mjs");
+            // 放在这里而不是窗体的构造函数里：构造函数一旦抛异常，ini 就永远没被设过，
+            // 之后所有 Ini.Get 都读不到东西（会表现为「路径记不住」）。
+            try { Ini.File = Path.Combine(ExeDir, "launcher.ini"); } catch { }
             EnsureGuardFile();
             EnsureProfileDir();
         }
@@ -594,40 +598,259 @@ namespace DshLauncher
 
         public static List<string> TriedPaths = new List<string>();
 
+        // ---------------- DSH 定位 ----------------
+        // 五级候选链，按「证据强度」排序：环境变量 > ini 记忆 > 运行中的进程 > 卸载表 >
+        // 开始菜单快捷方式 > 默认候选（含所有固定盘）。任何一级命中都写回 ini，
+        // 这样「这次能找到、下次找不到」不会复现 —— 那正是用户报的 bug 的根因。
+        public static readonly string[] DshExeNames = new string[] { "DeepSeek Harness.exe", "deepseek-harness.exe" };
+        static string _memorized;   // 本进程内已验证过的路径，避免一次启动里反复扫
+
+        // 把一个「文件路径或目录」归一成确定存在的 exe 路径；认不出就返回 null
+        public static string Hit(string p)
+        {
+            try
+            {
+                if (p == null) return null;
+                p = p.Trim().Trim('"');
+                if (p.Length == 0) return null;
+                if (File.Exists(p))
+                {
+                    foreach (string nm in DshExeNames)
+                        if (string.Equals(Path.GetFileName(p), nm, StringComparison.OrdinalIgnoreCase)) return p;
+                    return null;   // 是 exe 但不是 DSH，别乱认
+                }
+                if (Directory.Exists(p))
+                {
+                    foreach (string nm in DshExeNames)
+                    {
+                        string c = Path.Combine(p, nm);
+                        if (File.Exists(c)) return c;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        // 命中即记账：写进 TriedPaths 供日志、写回 ini 供下次直接用
+        static string Remember(string path, string how)
+        {
+            TriedPaths.Add("命中（" + how + "）：" + path);
+            _memorized = path;
+            try
+            {
+                string old = Ini.Get("dsh_exe", "");
+                if (!string.Equals(old, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    Ini.Set("dsh_exe", path);
+                    Log.W("已把 DSH 路径写入 launcher.ini，下次直接用", Log.KindDim);
+                }
+            }
+            catch { }
+            return path;
+        }
+
+        // 正在运行的 DSH —— 最强证据，它就在那儿跑着
+        static string FromProcess()
+        {
+            foreach (string nm in new string[] { "DeepSeek Harness", "deepseek-harness" })
+            {
+                Process[] ps;
+                try { ps = Process.GetProcessesByName(nm); } catch { continue; }
+                foreach (var p in ps)
+                {
+                    try
+                    {
+                        string path = "";
+                        try { path = p.MainModule != null ? p.MainModule.FileName : ""; } catch { path = ""; }
+                        string h = Hit(path);
+                        if (h != null) return h;
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+            return null;
+        }
+
+        // 卸载表：装到 D 盘、自定义目录的用户只能靠这条找回来
+        static string FromRegistry()
+        {
+            string[] roots = new string[]
+            {
+                @"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+                @"Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+            };
+            foreach (Microsoft.Win32.RegistryKey hive in new Microsoft.Win32.RegistryKey[]
+                     { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+            {
+                foreach (string sub in roots)
+                {
+                    Microsoft.Win32.RegistryKey k = null;
+                    try { k = hive.OpenSubKey(sub); } catch { k = null; }
+                    if (k == null) continue;
+                    string[] names = null;
+                    try { names = k.GetSubKeyNames(); } catch { }
+                    if (names != null)
+                    {
+                        foreach (string name in names)
+                        {
+                            Microsoft.Win32.RegistryKey e = null;
+                            try
+                            {
+                                e = k.OpenSubKey(name);
+                                if (e == null) continue;
+                                string disp = e.GetValue("DisplayName") as string;
+                                if (disp == null) continue;
+                                if (disp.IndexOf("DeepSeek", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                if (disp.IndexOf("Harness", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                string loc = e.GetValue("InstallLocation") as string;
+                                string h = Hit(loc);
+                                if (h != null) return h;
+                                // DisplayIcon 形如 "C:\\path\\app.exe,0"
+                                string ico = e.GetValue("DisplayIcon") as string;
+                                if (ico != null)
+                                {
+                                    int comma = ico.LastIndexOf(',');
+                                    if (comma > 0) ico = ico.Substring(0, comma);
+                                    h = Hit(ico);
+                                    if (h != null) return h;
+                                }
+                            }
+                            catch { }
+                            finally { try { if (e != null) e.Close(); } catch { } }
+                        }
+                    }
+                    try { k.Close(); } catch { }
+                }
+            }
+            return null;
+        }
+
+        // 开始菜单快捷方式：安装器一定会在那里放一个，.lnk 里存着真实目标
+        static string FromStartMenu()
+        {
+            var dirs = new List<string>();
+            try { dirs.Add(Environment.GetFolderPath(Environment.SpecialFolder.Programs)); } catch { }
+            try { dirs.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)); } catch { }
+            Type shellType = null;
+            try { shellType = Type.GetTypeFromProgID("WScript.Shell"); } catch { }
+            if (shellType == null) return null;
+            foreach (string d in dirs)
+            {
+                if (d == null || d.Length == 0 || !Directory.Exists(d)) continue;
+                string[] lnks = null;
+                try { lnks = Directory.GetFiles(d, "*.lnk", SearchOption.AllDirectories); } catch { }
+                if (lnks == null) continue;
+                foreach (string lnk in lnks)
+                {
+                    try
+                    {
+                        string baseName = Path.GetFileNameWithoutExtension(lnk);
+                        if (baseName.IndexOf("DeepSeek", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        object sh = Activator.CreateInstance(shellType);
+                        object sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+                        string target = shellType.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null) as string;
+                        string h = Hit(target);
+                        if (h != null) return h;
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
+
+        // 默认候选：C 盘常见位置 + 每个固定盘的常见目录（不递归扫盘，只探有限深度）
+        static string FromCandidates()
+        {
+            var cands = new List<string>();
+            try
+            {
+                string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                cands.Add(Path.Combine(la, "Programs", "DeepSeek Harness"));
+                cands.Add(Path.Combine(la, "Programs", "deepseek-harness"));
+                cands.Add(Path.Combine(la, "DeepSeek Harness"));
+            }
+            catch { }
+            try { cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeepSeek Harness")); } catch { }
+            try { cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "DeepSeek Harness")); } catch { }
+
+            var roots = new List<string>();
+            try
+            {
+                foreach (var d in DriveInfo.GetDrives())
+                {
+                    try { if (d.DriveType != DriveType.Fixed || !d.IsReady) continue; } catch { continue; }
+                    roots.Add(d.RootDirectory.FullName);
+                }
+            }
+            catch { }
+            string[] subs = new string[] { "Program Files", "Program Files (x86)", "Programs", "Apps", "Software", "DeepSeek Harness" };
+            foreach (string root in roots)
+            {
+                foreach (string s in subs)
+                {
+                    try { cands.Add(Path.Combine(root, s, "DeepSeek Harness")); } catch { }
+                }
+            }
+
+            foreach (string c in cands)
+            {
+                TriedPaths.Add("候选：" + c);
+                string h = Hit(c);
+                if (h != null) return h;
+            }
+            return null;
+        }
+
         public static string ResolveDsh()
         {
             TriedPaths.Clear();
-            // 用户自己选过并用对了的路径，优先级最高（非默认安装目录的用户）
+
+            // 0) 本进程内已确认过的路径
+            if (_memorized != null)
+            {
+                try { if (File.Exists(_memorized)) return _memorized; } catch { }
+                _memorized = null;
+            }
+
+            // 1) 环境变量（便携版 / 绿色版用户自己指定）
+            string env = "";
+            try { env = Environment.GetEnvironmentVariable("DSH_EXE") ?? ""; } catch { }
+            if (env.Length > 0)
+            {
+                string h = Hit(env);
+                if (h != null) return Remember(h, "环境变量 DSH_EXE");
+                TriedPaths.Add("环境变量 DSH_EXE 无效：" + env);
+            }
+
+            // 2) ini 记忆（先校验；失效就往下找，不能因为记错了就整条链断掉）
             string custom = "";
             try { custom = Ini.Get("dsh_exe", ""); } catch { }
             if (custom.Length > 0)
             {
-                try { if (File.Exists(custom)) return custom; } catch { }
+                string h = Hit(custom);
+                if (h != null) return h;
+                TriedPaths.Add("ini 记录已失效：" + custom);
+                Log.W("launcher.ini 里记的 DSH 路径已不存在，重新查找：" + custom, Log.KindDim);
             }
-            foreach (var p in Process.GetProcessesByName("DeepSeek Harness"))
-            {
-                try
-                {
-                    string path = "";
-                    try { path = p.MainModule != null ? p.MainModule.FileName : ""; } catch { path = ""; }
-                    if (path.Length > 0 &&
-                        string.Equals(Path.GetFileName(path), "DeepSeek Harness.exe", StringComparison.OrdinalIgnoreCase) &&
-                        File.Exists(path))
-                        return path;
-                }
-                catch { }
-            }
-            string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var cands = new List<string>();
-            cands.Add(Path.Combine(la, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe"));
-            cands.Add(Path.Combine(la, "Programs", "deepseek-harness", "DeepSeek Harness.exe"));
-            cands.Add(Path.Combine(la, "DeepSeek Harness", "DeepSeek Harness.exe"));
-            cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeepSeek Harness", "DeepSeek Harness.exe"));
-            foreach (string c in cands)
-            {
-                TriedPaths.Add(c);
-                try { if (File.Exists(c)) return c; } catch { }
-            }
+
+            // 3) 正在运行的进程
+            string running = FromProcess();
+            if (running != null) return Remember(running, "运行中的进程");
+
+            // 4) 卸载表 InstallLocation / DisplayIcon
+            string reg = FromRegistry();
+            if (reg != null) return Remember(reg, "卸载表");
+
+            // 5) 开始菜单快捷方式
+            string lnk = FromStartMenu();
+            if (lnk != null) return Remember(lnk, "开始菜单快捷方式");
+
+            // 6) 默认候选（含所有固定盘）
+            string cand = FromCandidates();
+            if (cand != null) return Remember(cand, "默认位置");
+
             return null;
         }
 
@@ -999,6 +1222,29 @@ namespace DshLauncher
             Log.W("点击「启动」开始", Log.KindDim);
             Shown += (o, e) =>
             {
+                Task.Run(() =>
+                {
+                    // 开机先把 DSH 定位一遍：命中就写日志并记进 ini，
+                    // 用户点「启动」时不必再等一次全盘候选扫描，也能立刻看出启动器认到了哪个路径。
+                    try
+                    {
+                        if (Cfg.DshExe == null)
+                        {
+                            string hit = Procs.ResolveDsh();
+                            if (hit != null)
+                            {
+                                Cfg.DshExe = hit;
+                                Log.W("已定位 DSH：" + hit, Log.KindGood);
+                            }
+                            else
+                            {
+                                Log.W("这一轮没找到 DeepSeek Harness.exe，点「启动」时会再找一次并给出选择框", Log.KindDim);
+                                foreach (string t in Procs.TriedPaths) Log.W("  " + t, Log.KindDim);
+                            }
+                        }
+                    }
+                    catch { }
+                });
                 Task.Run(() => { RefreshProcs(); });
                 BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗
                 // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
@@ -1403,7 +1649,9 @@ namespace DshLauncher
             if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; RefreshProcs(); })); } catch { } }
         }
 
-        // 定位失败时让用户在 UI 线程自己选 DeepSeek Harness.exe；选过一次写 ini，以后直接用
+        // 定位失败时让用户在 UI 线程自己选 DeepSeek Harness.exe。
+        // v5.6.4：选完必须校验（是不是 exe、文件名对不对、能不能读），
+        // 并把校验通过的路径写回 ini —— 写回这一步以前只在对话框里做，选错了也照写。
         string AskDshPath()
         {
             string picked = null;
@@ -1415,14 +1663,42 @@ namespace DshLauncher
                     {
                         using (var ofd = new OpenFileDialog())
                         {
-                            ofd.Title = "没在默认位置找到 DSH，请选择 DeepSeek Harness.exe";
-                            ofd.Filter = "DeepSeek Harness.exe|DeepSeek Harness.exe|所有文件|*.*";
+                            ofd.Title = "没找到 DSH，请选 DeepSeek Harness.exe（通常在 ...\\Programs\\DeepSeek Harness\\）";
+                            ofd.Filter = "DeepSeek Harness.exe|DeepSeek Harness.exe|可执行文件|*.exe|所有文件|*.*";
                             ofd.CheckFileExists = true;
+                            ofd.CheckPathExists = true;
                             ofd.Multiselect = false;
-                            if (ofd.ShowDialog(this) == DialogResult.OK && File.Exists(ofd.FileName))
+                            ofd.InitialDirectory = SafeDir(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                            if (ofd.ShowDialog(this) == DialogResult.OK)
                             {
-                                picked = ofd.FileName;
-                                try { Ini.Set("dsh_exe", picked); } catch { }
+                                string bad = null;
+                                if (!File.Exists(ofd.FileName)) bad = "这个文件不存在";
+                                else if (!string.Equals(Path.GetExtension(ofd.FileName), ".exe", StringComparison.OrdinalIgnoreCase)) bad = "选中的不是 exe 文件";
+                                else
+                                {
+                                    bool named = false;
+                                    foreach (string nm in Procs.DshExeNames)
+                                        if (string.Equals(Path.GetFileName(ofd.FileName), nm, StringComparison.OrdinalIgnoreCase)) { named = true; break; }
+                                    if (!named)
+                                    {
+                                        bad = "文件名不是 DeepSeek Harness.exe。请进入 DSH 的安装目录，选里面的 DeepSeek Harness.exe，不要选卸载程序或快捷方式";
+                                        // 认不出名字但同目录下能找到真正的 exe，就直接替他改对，不让他再选一次
+                                        string fix = Procs.Hit(Path.GetDirectoryName(ofd.FileName));
+                                        if (fix != null) { picked = fix; bad = null; }
+                                    }
+                                }
+                                if (bad != null)
+                                {
+                                    Log.W("你选的路径不能用：" + bad, Log.KindBad);
+                                    MessageBox.Show(this, bad + "\r\n\r\n如果不确定 DSH 装在哪，可以在开始菜单里找到 DeepSeek Harness，右键 → 打开文件所在的位置，照着那个路径来选。",
+                                        "路径不对", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                }
+                                else if (picked == null) picked = ofd.FileName;
+
+                                if (picked != null)
+                                {
+                                    try { Ini.Set("dsh_exe", picked); } catch { }
+                                }
                             }
                         }
                     }
@@ -1430,8 +1706,14 @@ namespace DshLauncher
                 }));
             }
             catch { }
-            if (picked != null) Log.W("已用你选择的路径：" + picked, Log.KindGood);
+            if (picked != null) Log.W("已用你选择的路径（并记进 launcher.ini，下次不用再选）：" + picked, Log.KindGood);
             return picked;
+        }
+
+        static string SafeDir(string d)
+        {
+            try { if (d != null && Directory.Exists(d)) return d; } catch { }
+            return null;
         }
 
         void DoLaunch()
