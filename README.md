@@ -1,4 +1,4 @@
-# DSH启动器 v5.6.3
+# DSH启动器 v5.6.4
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -52,11 +52,11 @@ docs\             截图与图标样张（说明用，运行不需要）
 mascot=deepy     # 当前形象，deepy 或 clawd
 nx=682           # 水平位置（860×480 逻辑坐标，相对窗口客户区左上角）
 ny=274           # 垂直位置
-welcome_lastver=v5.6.3  # 上次弹过感谢页的版本；版本变化会再弹一次
+welcome_lastver=v5.6.4  # 上次弹过感谢页的版本；版本变化会再弹一次
 welcome_noremind=1  # 选过「不再提示」后静默
 welcome_starred=1   # 标记已 Star 后静默
 welcome_repo_url=   # 覆盖默认仓库地址（留空用内置地址）
-dsh_exe=             # 自定义 DeepSeek Harness.exe 路径；默认位置找不到时弹窗选择后写入
+dsh_exe=             # DeepSeek Harness.exe 的实际路径；启动器一旦找到就会自动写进来（见下文「定位顺序」）
 check_update=1       # 设成 0 关掉启动时的静默自查更新（手动点按钮不受影响）
 update_url=          # 覆盖内置更新源地址；留空用编译时注入的地址
 net_proxy=direct     # direct（默认，绕过系统代理）或 system（跟着系统代理走）
@@ -72,7 +72,7 @@ exe 图标、标题栏图标、窗口内左上角小图标三处共用同一套�
 
 ## 启动流程（界面日志里就是这 8 步）
 
-1. 定位 `DeepSeek Harness.exe` —— 先读 `launcher.ini` 的 `dsh_exe`（用户自定义路径），再看正在运行的进程，找不到再试安装目录；默认位置都失败时弹窗让用户选，选完写回 `dsh_exe`
+1. 定位 `DeepSeek Harness.exe` —— 按六级顺序找（`DSH_EXE` 环境变量 → `launcher.ini` 的 `dsh_exe` → 运行中的进程 → 卸载表 → 开始菜单快捷方式 → 默认位置与各固定盘）；任何一级命中都会写回 `dsh_exe`，所以**找到过一次以后就不用再找**。全部落空才弹窗让用户选，选完校验文件名并写回
 2. 检查是否已经在运行 —— 在跑就把现有窗口拉到前台并最大化，然后结束，不重复拉起
 3. 准备 profile —— 取 exe 同目录的 `Fancy`（`Cfg.EnsureProfileDir()` 保证存在）；再挑一个空闲的本机回环端口用于后续读取页面状态
 4. 拉起 DSH —— 以子进程方式启动，带独立的用户数据目录与一个本机回环监听端口（详见下文「启动参数」），
@@ -87,10 +87,19 @@ exe 图标、标题栏图标、窗口内左上角小图标三处共用同一套�
 窗口一出现就先打印一段 `--- 环境自检 ---`，把三个变量摊开，只报事实不改行为：
 
 - **DeepSeek Harness** —— 找到就打印完整路径；找不到就列出全部查找过的位置。
-  先读 `launcher.ini` 的 `dsh_exe`：这是默认位置找不到时由用户弹窗选择的路径，存在且有效就直接使用。
-  查找顺序：先看正在运行的 DSH 进程取 `.Path`，再扫四条候选（`%LOCALAPPDATA%\Programs\DeepSeek Harness\`、
-  `\Programs\deepseek-harness\`、`%LOCALAPPDATA%\DeepSeek Harness\`、`%ProgramFiles%\DeepSeek Harness\`）。
-  官方安装包默认落在第一条，所以正常装完即可；装到别的盘需要先把 DSH 跑起来一次。
+
+  定位顺序（六级，命中即停，命中就写回 `launcher.ini` 的 `dsh_exe`）：
+
+  1. 环境变量 `DSH_EXE`（便携版 / 绿色版用户自己指定）
+  2. `launcher.ini` 的 `dsh_exe`（上一次启动记住的路径；先校验存在，失效就继续往下找而不是直接放弃）
+  3. 正在运行的 DSH 进程的 `.Path` —— 最强证据
+  4. 卸载表 `InstallLocation` 与 `DisplayIcon` —— 装到 D 盘或自定义目录的用户靠这条找回来
+  5. 开始菜单快捷方式 `.lnk` 的 `TargetPath`（`%APPDATA%` 与 `%ProgramData%` 两处）
+  6. 默认候选：`%LOCALAPPDATA%ProgramsDeepSeek Harness`、`%LOCALAPPDATA%Programsdeepseek-harness`、
+     `%LOCALAPPDATA%DeepSeek Harness`、`%ProgramFiles%DeepSeek Harness`、`%ProgramFiles(x86)%…`，
+     外加每个固定盘的 `Program Files` / `Programs` / `Apps` / `Software` 下的同名目录
+
+  因此装到别的盘、装在自定义目录、甚至整个文件夹搬过位置，都不必先手动跑一次 DSH 才能被认出来。
 - **profile** —— 空或不存在，提示「首次启动会自动生成」；有文件则报数量。
   若这一堆文件里缺 `Local State`，额外标红「像是从别的机器拷来的，DSH 可能重置会话」——
   因为 Chromium 的 profile 跨机搬运后，DPAPI 加密的 Cookies 解不开，DSH 会当成损坏而重置。
@@ -247,7 +256,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.6.3（当前）：新增 `tools\verify-update-chain.mjs` 与 CI 的「自检更新链路」步骤——每次构建都去拉一次真实清单，验 RSA 签名、比版本、探安装包可达。判据分两层：**验签不过 / 公钥与源码不一致 / `app` 字段不匹配 / 包 404** 判红（跟网络位置无关的静态事实）；清单版本落后与**网络类失败**只警告（CI runner 在境外、更新源在境内，这台机器连不上不代表用户连不上，实测本机 exit 0 而 CI exit 1）。宽松档由 `--lenient-net` 开关控制，发版机跑严格档。
+- v5.6.4（当前）：修 DSH 定位这个真 bug —— 以前候选只有四条且全在 C 盘，装到别的盘、装到自定义目录的用户会「明明 DSH 在跑却报找不到」；更关键的是**从运行中的进程识别到的真实路径从不写回 launcher.ini**，所以只有 DSH 正在跑的那一次能启动，下次关掉就又找不到。现在改成六级定位链（`DSH_EXE` 环境变量 → ini 记忆 → 运行中进程 → 卸载表 `InstallLocation`/`DisplayIcon` → 开始菜单 `.lnk` → 默认候选含所有固定盘），任何一级命中都立刻写回 `dsh_exe`；ini 里记的路径失效会自动回落到下一级而不是直接放弃。另外：`AskDshPath` 选完文件会校验是不是 `DeepSeek Harness.exe`（选错时若同目录下有真身就自动纠正，否则弹框说明怎么找），窗口一出现就在后台预解析一次并写进日志，点「启动」不用再等候选扫描。
+- v5.6.3：新增 `tools\verify-update-chain.mjs` 与 CI 的「自检更新链路」步骤——每次构建都去拉一次真实清单，验 RSA 签名、比版本、探安装包可达。判据分两层：**验签不过 / 公钥与源码不一致 / `app` 字段不匹配 / 包 404** 判红（跟网络位置无关的静态事实）；清单版本落后与**网络类失败**只警告（CI runner 在境外、更新源在境内，这台机器连不上不代表用户连不上，实测本机 exit 0 而 CI exit 1）。宽松档由 `--lenient-net` 开关控制，发版机跑严格档。
 - v5.6.2：修复看门狗两处失效——① 渲染页 URL 判据只认 `app-shell:`，当前宿主用 `dsh-app:`，导致每轮都以「no app page target」提前返回、一次都没回收过内存；② 启动器在第 8 步用 `DevToolsActivePort` 纠正调试端口后没有同步看门狗，看门狗一直盯旧端口空转到 30 分钟自退。现在端口一变就重起看门狗，看门狗自己也会读 `--profile` 下的 `DevToolsActivePort` 兜底，且「空转」改为按「本轮有没有 app 页面应答」计数
 - v5.6.1：检查更新改为多候选地址重试（域名解析失败自动换 IP 直连）；分类提示「域名解析失败」与「服务器不可达」；请求默认绕过系统代理（新增 `net_proxy` 键）；修复设了 `update_url` 却被判「未配置更新源」的问题
 - v5.6：看门狗改为由启动器显式传端口（不再自行扫描端口段）；新增 `check_update=0` 可关掉启动时静默自查；README 补齐构建、隐私与签名策略
