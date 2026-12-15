@@ -154,20 +154,35 @@ namespace DshLauncher
     // 6 步文本教程 + 内嵌安装包导出。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
     internal sealed class TutorialForm : Form
     {
-        static bool StarUnlocked(out string login)
+        // 返回是否已 Star，并带出登录名与失败原因（供解锁门显示）。
+        // 先按本机 git 凭据里的 token 校验；若凭据账号没 Star（浏览器登录了另一个账号），再按用户名查公开 Star 列表。
+        static bool StarUnlocked(string username, out string login, out string detail)
         {
-            login = GitHub.Login;
+            login = "";
+            detail = "";
             string token = GitHub.DetectLocalToken();
             string err;
             if (!string.IsNullOrEmpty(token))
             {
-                if (GitHub.CheckStar(token, GitHub.Repo, out err)) return true;
+                if (GitHub.CheckStar(token, GitHub.Repo, out err))
+                {
+                    login = GitHub.GetLogin(token, out err);
+                    return true;
+                }
+                if (!string.IsNullOrEmpty(err)) detail = err;
+                string tokLogin = GitHub.GetLogin(token, out err);
+                if (!string.IsNullOrEmpty(tokLogin))
+                    detail = "本机 GitHub 凭据（" + tokLogin + "）未 Star 该仓库";
             }
-            // 没有本机 token 时，按保存的 GitHub 用户名查公开 Star 列表
-            if (!string.IsNullOrEmpty(login))
+            string user = (username ?? "").Trim();
+            if (user.StartsWith("@")) user = user.Substring(1);
+            if (user.Length > 0)
             {
-                if (GitHub.CheckUserStar(login, GitHub.Repo, out err)) return true;
+                if (GitHub.CheckUserStar(user, GitHub.Repo, out err)) { login = user; return true; }
+                if (!string.IsNullOrEmpty(err)) detail = detail.Length > 0 ? detail + "；" + err : err;
+                else if (detail.Length == 0) detail = "账号 " + user + " 尚未 Star 该仓库";
             }
+            if (detail.Length == 0) detail = "未检测到 Star。若点过 Star，请在下方填你在浏览器里登录的 GitHub 用户名，再点「我点过 Star 了，检查」。";
             return false;
         }
 
@@ -226,6 +241,7 @@ namespace DshLauncher
             BuildGate();
             SelectStep(0);
             RefreshLock();
+            if (!unlocked) StartStarWatch();
             FormClosed += (o, e) => { if (starTimer != null) { starTimer.Stop(); starTimer.Dispose(); } };
         }
 
@@ -765,7 +781,7 @@ namespace DshLauncher
 
             Label up = new Label();
             up.AutoSize = false;
-            up.Text = "本机没有 GitHub 登录凭据时，可填 GitHub 用户名按公开 Star 列表校验：";
+            up.Text = "填你的 GitHub 用户名（浏览器里点了 Star 的账号），按公开 Star 列表校验：";
             up.Font = new Font("Microsoft YaHei UI", 9f);
             up.ForeColor = Ui.Sub;
             up.Location = new Point(P(32), P(310));
@@ -777,7 +793,7 @@ namespace DshLauncher
 
             Label tip = new Label();
             tip.AutoSize = false;
-            tip.Text = "解锁状态每次打开本窗口都会实时向 GitHub 校验，取消 Star 后教程会重新上锁。";
+            tip.Text = "请填你在浏览器里点了 Star 的那个 GitHub 用户名（可写登录名，不是邮箱）；解锁状态每次打开窗口都会实时校验，取消 Star 后会重新上锁。";
             tip.Font = new Font("Microsoft YaHei UI", 9f);
             tip.ForeColor = Ui.Sub;
             tip.Location = new Point(P(32), P(400));
@@ -785,11 +801,23 @@ namespace DshLauncher
             gate.Controls.Add(tip);
         }
 
+        string GateUser()
+        {
+            string u = txtGhUser != null && txtGhUser.Text != null ? txtGhUser.Text.Trim() : "";
+            return u.Length > 0 ? u : GitHub.Login;
+        }
+
         void RefreshLock()
         {
             string login;
-            bool ok = StarUnlocked(out login);
+            string detail;
+            bool ok = StarUnlocked(GateUser(), out login, out detail);
             unlocked = ok;
+            if (!ok && lblGateStatus != null)
+            {
+                lblGateStatus.ForeColor = Ui.Sub;
+                lblGateStatus.Text = "尚未检测到 Star：" + detail + "。若你用的是另一个 GitHub 账号点的 Star，请在下方填那个用户名，再点「我点过 Star 了，检查」。";
+            }
             if (ok)
             {
                 if (starTimer != null) starTimer.Stop();
@@ -816,7 +844,7 @@ namespace DshLauncher
             catch { }
             try { Clipboard.SetText(url); } catch { }
             lblGateStatus.ForeColor = Ui.Sub;
-            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。登录 GitHub 并点 Star，这里会自动检测。";
+            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。登录 GitHub 并点 Star，这里会自动检测；若浏览器登录的不是本机 git 账号，请在下方填你的 GitHub 用户名。";
             StartStarWatch();
         }
 
@@ -825,7 +853,8 @@ namespace DshLauncher
             if (starTimer == null)
             {
                 starTimer = new System.Windows.Forms.Timer();
-                starTimer.Interval = 5000;
+                // 有本机 token 走已认证接口（5000/小时），5 秒轮询；没有 token 只能走未认证公开接口（60/小时），放慢到 20 秒，避免把限额烧光。
+                starTimer.Interval = string.IsNullOrEmpty(GitHub.DetectLocalToken()) ? 30000 : 5000;
                 starTimer.Tick += (o, e) => CheckStarTick();
             }
             starTimer.Start();
@@ -841,12 +870,23 @@ namespace DshLauncher
         void CheckStarTick()
         {
             string login;
-            if (!StarUnlocked(out login))
+            string detail;
+            if (!StarUnlocked(GateUser(), out login, out detail))
             {
+                if (detail.Contains("限流"))
+                {
+                    if (starTimer != null) starTimer.Stop();
+                    if (lblGateStatus != null)
+                    {
+                        lblGateStatus.ForeColor = Ui.Red;
+                        lblGateStatus.Text = "GitHub 接口限流（未认证 60 次/小时）。稍等几分钟再点「我点过 Star 了，检查」，或在本机 git 登录 GitHub 后检测更快。";
+                    }
+                    return;
+                }
                 if (lblGateStatus != null)
                 {
                     lblGateStatus.ForeColor = Ui.Sub;
-                    lblGateStatus.Text = "尚未检测到 Star（或尚未登录 GitHub）。点完 Star 后稍等几秒会自动识别。";
+                    lblGateStatus.Text = "尚未检测到 Star：" + detail + "。若你用的是另一个 GitHub 账号点的 Star，请在下方填那个用户名，再点「我点过 Star 了，检查」。";
                 }
                 return;
             }
