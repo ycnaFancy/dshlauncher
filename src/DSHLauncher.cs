@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.8.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.8.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.9.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.9.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.8";
+        public const string Ver = "v5.9.9";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1210,6 +1210,29 @@ namespace DshLauncher
             lblUpd.Font = new Font("Microsoft YaHei UI", 9f);
             lblUpd.Location = new Point(L(558), P(441.5));
             Controls.Add(lblUpd);
+
+            // 底部按钮按实际字体测量宽高，避免系统文本放大 / 字体回退 / 高 DPI 下文字被裁切
+            Button[] rowBtns = new Button[] { btnStart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue };
+            int rowBottom = ClientSize.Height - P(12);
+            int cx = P(20);
+            int maxH = P(24);
+            for (int i = 0; i < rowBtns.Length; i++)
+            {
+                Button b = rowBtns[i];
+                Size need = TextRenderer.MeasureText(b.Text, b.Font, new Size(4096, 4096), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                int bw = Math.Max(P(60), need.Width + P(22));
+                int bh = Math.Max(P(24), need.Height + P(6));
+                b.Location = new Point(cx, rowBottom - bh);
+                b.Size = new Size(bw, bh);
+                cx += bw + P(8);
+                if (bh > maxH) maxH = bh;
+            }
+            Size killNeed = TextRenderer.MeasureText(btnKill.Text, btnKill.Font, new Size(4096, 4096), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            int kw = Math.Max(P(78), killNeed.Width + P(22));
+            int kh = Math.Max(P(24), killNeed.Height + P(6));
+            btnKill.Size = new Size(kw, kh);
+            btnKill.Location = new Point(ClientSize.Width - P(20) - kw, rowBottom - kh);
+            lblUpd.Location = new Point(cx + P(8), rowBottom - lblUpd.PreferredHeight - (maxH - lblUpd.PreferredHeight) / 2);
 
             Paint += (o, e) =>
             {
