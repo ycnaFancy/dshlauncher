@@ -76,7 +76,7 @@ namespace DshLauncher
             MinimizeBox = false;
             ShowInTaskbar = false;
             BackColor = Ui.Page;
-            ClientSize = new Size(P(680), P(400));
+            ClientSize = new Size(P(680), P(490));
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
             UiKit.ApplyIcon(this, UiKit.Skin());
@@ -173,6 +173,23 @@ namespace DshLauncher
             btnStarred.Click += BtnStarred_Click;
             btnNoRemind.Click += BtnNoRemind_Click;
             btnClose.Click += BtnClose_Click;
+
+            // v5.9.8：被 Windows 安全中心隔离后的恢复指引（欢迎页只负责提示，不自动改系统设置）
+            Panel rule2 = new Panel();
+            rule2.Location = new Point(P(20), P(404));
+            rule2.Size = new Size(P(640), 1);
+            rule2.BackColor = Ui.Hair;
+            Controls.Add(rule2);
+
+            FramePanel warnFrame = UiKit.Frame(this, sc, 20, 414, 640, 62, Color.FromArgb(0xFF, 0xF7, 0xE6));
+            warnFrame.BorderColor = Color.FromArgb(0xE8, 0xD9, 0xB7);
+            Label warnText = new Label();
+            warnText.Location = new Point(P(12), P(8));
+            warnText.Size = new Size(P(616), P(46));
+            warnText.Font = new Font("Microsoft YaHei UI", 9f);
+            warnText.ForeColor = Color.FromArgb(0x8A, 0x5A, 0x00);
+            warnText.Text = "若被 Windows 安全中心隔离：先在「病毒和威胁防护 > 管理设置 > 排除项」把本程序所在文件夹加入排除，再到「保护历史记录」里还原 dshlauncher.exe。直接还原会被再次隔离。";
+            warnFrame.Controls.Add(warnText);
 
             BuildReel();
         }
