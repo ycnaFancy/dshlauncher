@@ -15,6 +15,8 @@ namespace DshLauncher
         const string KeyStarred = "welcome_starred";
         const string KeyRepo = "welcome_repo_url";
 
+        float sc;
+        int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
         PictureBox box;
         PictureBox mascot;
         Label title;
@@ -63,49 +65,87 @@ namespace DshLauncher
         WelcomeForm()
         {
             bool starred = string.Equals(Ini.Get(KeyStarred, ""), "1", StringComparison.Ordinal);
+            sc = Dpi.Scale();
+            if (sc <= 0f) sc = 1f;
+
             Text = "感谢使用 DSH 启动器";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            BackColor = Color.FromArgb(250, 251, 253);
-            ClientSize = new Size(660, 392);
+            BackColor = Ui.Page;
+            ClientSize = new Size(P(680), P(400));
+            Font = new Font("Microsoft YaHei UI", 10f);
+            DoubleBuffered = true;
+            UiKit.ApplyIcon(this, UiKit.Skin());
 
+            PictureBox ico = new PictureBox();
+            ico.Location = new Point(P(20), P(13));
+            ico.Size = new Size(P(24), P(24));
+            ico.SizeMode = PictureBoxSizeMode.Zoom;
+            ico.BackColor = Color.Transparent;
+            try { ico.Image = Mascot.IcoBitmap(UiKit.Skin(), 128); } catch { }
+            Controls.Add(ico);
+
+            Label head = new Label();
+            head.AutoSize = true;
+            head.Text = "感谢使用 DSH 启动器";
+            head.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
+            head.ForeColor = Ui.Ink;
+            head.Location = new Point(P(54), P(10));
+            Controls.Add(head);
+
+            Label headSub = new Label();
+            headSub.AutoSize = true;
+            headSub.Text = "deepy 一直在旁边陪着你 · 每个新版本首次启动会再出现一次";
+            headSub.Font = new Font("Microsoft YaHei UI", 9f);
+            headSub.ForeColor = Ui.Sub;
+            headSub.Location = new Point(P(54), P(38));
+            Controls.Add(headSub);
+
+            Panel rule = new Panel();
+            rule.Location = new Point(P(20), P(70));
+            rule.Size = new Size(P(640), 1);
+            rule.BackColor = Ui.Hair;
+            Controls.Add(rule);
+
+            FramePanel boxFrame = UiKit.Frame(this, sc, 24, 96, 212, 212, Ui.BlueSoft);
             box = new PictureBox();
-            box.Location = new Point(28, 28);
-            box.Size = new Size(212, 212);
-            box.BackColor = Color.FromArgb(238, 243, 250);
+            box.Location = new Point(1, 1);
+            box.Size = new Size(P(210), P(210));
+            box.BackColor = Ui.BlueSoft;
             box.SizeMode = PictureBoxSizeMode.Zoom;
             box.Cursor = Cursors.Hand;
             mascot = new PictureBox();
-            mascot.Location = new Point(10, 10);
-            mascot.Size = new Size(192, 192);
+            mascot.Location = new Point(P(10), P(10));
+            mascot.Size = new Size(P(190), P(190));
             mascot.BackColor = Color.Transparent;
             mascot.SizeMode = PictureBoxSizeMode.Zoom;
             mascot.Click += Mascot_Click;
             box.Controls.Add(mascot);
-            Controls.Add(box);
+            boxFrame.Controls.Add(box);
 
             title = new Label();
-            title.Location = new Point(268, 36);
-            title.Size = new Size(364, 42);
+            title.Location = new Point(P(264), P(104));
+            title.Size = new Size(P(392), P(40));
             title.Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold);
-            title.ForeColor = Color.FromArgb(32, 44, 68);
+            title.ForeColor = Ui.Ink;
             title.Text = "很高兴见到你";
             Controls.Add(title);
 
             sub = new Label();
-            sub.Location = new Point(268, 88);
-            sub.Size = new Size(364, 92);
-            sub.Font = new Font("Microsoft YaHei UI", 11f);
-            sub.ForeColor = Color.FromArgb(96, 110, 136);
+            sub.Location = new Point(P(264), P(150));
+            sub.Size = new Size(P(392), P(88));
+            sub.Font = new Font("Microsoft YaHei UI", 10.5f);
+            sub.ForeColor = Ui.Grey;
             sub.Text = "deepy 一直在旁边陪着你。\r\n\r\n如果这个启动器帮到了你，去仓库点个 Star 就好。";
             Controls.Add(sub);
 
             secret = new Label();
-            secret.Location = new Point(268, 182);
-            secret.Size = new Size(364, 30);
+            secret.Location = new Point(P(264), P(240));
+            secret.Size = new Size(P(392), P(28));
             secret.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Italic);
             secret.ForeColor = Color.FromArgb(214, 132, 74);
             secret.Visible = false;
@@ -113,18 +153,22 @@ namespace DshLauncher
             Controls.Add(secret);
 
             tip = new Label();
-            tip.Location = new Point(268, 222);
-            tip.Size = new Size(364, 24);
+            tip.Location = new Point(P(264), P(274));
+            tip.Size = new Size(P(392), P(24));
             tip.Font = new Font("Microsoft YaHei UI", 9f);
-            tip.ForeColor = Color.FromArgb(150, 160, 180);
+            tip.ForeColor = Ui.Sub;
             tip.Text = "随时可以关闭；每个新版本会再出现一次";
             if (starred) tip.Text = "谢谢你的 Star";
             Controls.Add(tip);
 
-            btnRepo = MakeButton("打开仓库 · 点个 Star", 268, 272, 220, 40);
-            btnStarred = MakeButton("我已经 Star", 500, 272, 132, 40);
-            btnNoRemind = MakeButton("不再提示", 268, 326, 160, 40);
-            btnClose = MakeButton("继续", 440, 326, 192, 40);
+            btnRepo = UiKit.Primary("打开仓库 · 点个 Star", sc, 264, 306, 220, 36);
+            btnStarred = UiKit.Ghost("我已经 Star", sc, 494, 306, 132, 36);
+            btnNoRemind = UiKit.Ghost("不再提示", sc, 264, 350, 160, 34);
+            btnClose = UiKit.Ghost("继续", sc, 434, 350, 192, 34);
+            Controls.Add(btnRepo);
+            Controls.Add(btnStarred);
+            Controls.Add(btnNoRemind);
+            Controls.Add(btnClose);
             btnRepo.Click += BtnRepo_Click;
             btnStarred.Click += BtnStarred_Click;
             btnNoRemind.Click += BtnNoRemind_Click;
@@ -162,22 +206,6 @@ namespace DshLauncher
                 mascot.Image = reel[frameIdx];
             }
             catch { }
-        }
-
-        Button MakeButton(string text, int x, int y, int w, int h)
-        {
-            Button b = new Button();
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, h);
-            b.Text = text;
-            b.Font = new Font("Microsoft YaHei UI", 10f);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = Color.FromArgb(206, 216, 232);
-            b.BackColor = Color.White;
-            b.ForeColor = Color.FromArgb(48, 64, 92);
-            b.UseVisualStyleBackColor = false;
-            Controls.Add(b);
-            return b;
         }
 
         static Bitmap Scale(Bitmap src, int size)

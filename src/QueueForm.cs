@@ -233,7 +233,7 @@ namespace DshLauncher
 
         public QueueForm()
         {
-            using (var g = CreateGraphics()) sc = g.DpiX / 96f;
+            sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
 
             Text = "远程操作 · 排队";
@@ -241,120 +241,142 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(540), P(486));
+            ClientSize = new Size(P(560), P(520));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             TopMost = true;
+            DoubleBuffered = true;
+            UiKit.ApplyIcon(this, UiKit.Skin());
+
+            // 顶栏：图标 + 标题 + 副标题（与主窗/教程窗一致）
+            PictureBox ico = new PictureBox();
+            ico.Location = new Point(P(20), P(14));
+            ico.Size = new Size(P(22), P(22));
+            ico.SizeMode = PictureBoxSizeMode.Zoom;
+            ico.BackColor = Color.Transparent;
+            try { ico.Image = Mascot.IcoBitmap(UiKit.Skin(), 128); } catch { }
+            Controls.Add(ico);
 
             Label head = new Label();
             head.AutoSize = true;
-            head.Text = "远程操作服务 · 排队";
+            head.Text = "远程操作 · 排队";
             head.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             head.ForeColor = Ui.Ink;
-            head.Location = new Point(P(20), P(14));
+            head.Location = new Point(P(50), P(10));
             Controls.Add(head);
 
             Label sub = new Label();
             sub.AutoSize = false;
-            sub.Size = new Size(P(500), P(34));
-            sub.Location = new Point(P(20), P(46));
+            sub.Size = new Size(P(490), P(34));
+            sub.Location = new Point(P(50), P(38));
             sub.ForeColor = Ui.Sub;
             sub.Font = new Font("Microsoft YaHei UI", 9f);
-            sub.Text = "免费排队（无需登录）；想插队请找群主领取插队码，没有直接排队即可。排到后会提醒你（管理员休息时暂停叫号），5 分钟内不响应自动跳过。";
+            sub.Text = "免费排队，无需登录 · 排到后提醒，5 分钟内不响应自动跳过";
             Controls.Add(sub);
+
+            // 状态区：发丝线分隔，突出当前排队状态
+            Panel ruleTop = new Panel();
+            ruleTop.Location = new Point(P(20), P(78));
+            ruleTop.Size = new Size(P(520), 1);
+            ruleTop.BackColor = Ui.Hair;
+            Controls.Add(ruleTop);
 
             lblBig = new Label();
             lblBig.AutoSize = false;
-            lblBig.Size = new Size(P(500), P(44));
-            lblBig.Location = new Point(P(20), P(84));
+            lblBig.Size = new Size(P(520), P(44));
+            lblBig.Location = new Point(P(20), P(92));
             lblBig.Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold);
             lblBig.ForeColor = Ui.Blue;
             lblBig.Text = "未在排队";
+            lblBig.AutoEllipsis = true;
             Controls.Add(lblBig);
 
             lblPos = new Label();
             lblPos.AutoSize = false;
-            lblPos.Size = new Size(P(500), P(24));
-            lblPos.Location = new Point(P(20), P(130));
-            lblPos.Font = new Font("Microsoft YaHei UI", 10f);
-            lblPos.ForeColor = Ui.Grey;
+            lblPos.Size = new Size(P(520), P(24));
+            lblPos.Location = new Point(P(20), P(140));
+            lblPos.Font = new Font("Microsoft YaHei UI", 9.5f);
+            lblPos.ForeColor = Ui.Sub;
             lblPos.Text = "正在连接排队服务…";
+            lblPos.AutoEllipsis = true;
             Controls.Add(lblPos);
 
+            Panel ruleMid = new Panel();
+            ruleMid.Location = new Point(P(20), P(174));
+            ruleMid.Size = new Size(P(520), 1);
+            ruleMid.BackColor = Ui.Hair;
+            Controls.Add(ruleMid);
+
+            // 输入区：昵称 + 插队码（发丝线套框输入）
             Label nameHead = new Label();
             nameHead.AutoSize = true;
             nameHead.Text = "昵称（可选）";
             nameHead.ForeColor = Ui.Sub;
             nameHead.Font = new Font("Microsoft YaHei UI", 9f);
-            nameHead.Location = new Point(P(20), P(160));
+            nameHead.Location = new Point(P(20), P(190));
             Controls.Add(nameHead);
 
-            txtName = new TextBox();
-            txtName.Location = new Point(P(20), P(182));
-            txtName.Size = new Size(P(130), P(24));
-            txtName.Font = new Font("Microsoft YaHei UI", 10f);
+            txtName = UiKit.LineInput(this, sc, 20, 210, 140, 30);
             txtName.Text = Ini.Get("queue_name", "");
-            Controls.Add(txtName);
 
             lblCodeHint = new Label();
             lblCodeHint.AutoSize = true;
             lblCodeHint.Text = "插队码（找群主领取，没有留空）";
             lblCodeHint.ForeColor = Ui.Sub;
             lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
-            lblCodeHint.Location = new Point(P(160), P(160));
+            lblCodeHint.Location = new Point(P(172), P(190));
             Controls.Add(lblCodeHint);
 
-            txtCode = new TextBox();
-            txtCode.Location = new Point(P(160), P(182));
-            txtCode.Size = new Size(P(140), P(24));
-            txtCode.Font = new Font("Microsoft YaHei UI", 10f);
+            txtCode = UiKit.LineInput(this, sc, 172, 210, 150, 30);
             txtCode.CharacterCasing = CharacterCasing.Upper;
-            Controls.Add(txtCode);
 
-            btnJoin = MakeBtn("加入排队", P(312), P(180), P(190));
+            btnJoin = UiKit.Primary("加入排队", sc, 20, 254, 140, 32);
             btnJoin.Click += (o, e) => DoJoin();
             Controls.Add(btnJoin);
 
-            btnRespond = MakeBtn("立即响应（排到了）", P(20), P(218), P(170));
+            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 254, 170, 32);
             btnRespond.Enabled = false;
             btnRespond.Click += (o, e) => DoRespond();
             Controls.Add(btnRespond);
 
-            btnLeave = MakeBtn("取消排队", P(200), P(218), P(120));
+            btnLeave = UiKit.Ghost("取消排队", sc, 350, 254, 100, 32);
             btnLeave.Enabled = false;
             btnLeave.Click += (o, e) => DoLeave();
             Controls.Add(btnLeave);
 
             lblHint = new Label();
             lblHint.AutoSize = false;
-            lblHint.Size = new Size(P(500), P(22));
-            lblHint.Location = new Point(P(20), P(254));
+            lblHint.Size = new Size(P(520), P(22));
+            lblHint.Location = new Point(P(20), P(298));
             lblHint.ForeColor = Ui.Red;
             lblHint.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblHint.Text = "";
+            lblHint.AutoEllipsis = true;
             Controls.Add(lblHint);
 
+            // 日志区：白底发丝线框
+            FramePanel logFrame = UiKit.Frame(this, sc, 20, 326, 520, 130, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
             txtLog.WordWrap = true;
-            txtLog.BorderStyle = BorderStyle.FixedSingle;
-            txtLog.BackColor = Ui.LogBg;
-            txtLog.ForeColor = Ui.Ink;
+            txtLog.BorderStyle = BorderStyle.None;
+            txtLog.BackColor = Color.White;
+            txtLog.ForeColor = Ui.Grey;
             txtLog.Font = new Font("Consolas", 9f);
-            txtLog.Location = new Point(P(20), P(282));
-            txtLog.Size = new Size(P(500), P(118));
-            Controls.Add(txtLog);
+            txtLog.Location = new Point(P(10), P(8));
+            txtLog.Size = new Size(P(498), P(112));
+            logFrame.Controls.Add(txtLog);
 
-            btnClose = MakeBtn("关闭", P(430), P(412), P(90));
+            btnClose = UiKit.Ghost("关闭", sc, 450, 472, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
 #if ADMIN_BUILD
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
-                Button btnAdmin = MakeBtn("群主端管理", P(310), P(412), P(110));
+                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 472, 110, 30);
                 btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(); };
                 Controls.Add(btnAdmin);
             }

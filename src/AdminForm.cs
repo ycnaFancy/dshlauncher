@@ -51,55 +51,79 @@ namespace DshLauncher
 
         public AdminForm()
         {
-            using (var g = CreateGraphics()) sc = g.DpiX / 96f;
+            sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
             Text = "群主端管理 · 远程排队";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(P(740), P(590));
+            ClientSize = new Size(P(740), P(600));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             TopMost = true;
+            DoubleBuffered = true;
+            UiKit.ApplyIcon(this, UiKit.Skin());
+
+            PictureBox ico = new PictureBox();
+            ico.Location = new Point(P(20), P(13));
+            ico.Size = new Size(P(24), P(24));
+            ico.SizeMode = PictureBoxSizeMode.Zoom;
+            ico.BackColor = Color.Transparent;
+            try { ico.Image = Mascot.IcoBitmap(UiKit.Skin(), 128); } catch { }
+            Controls.Add(ico);
 
             Label head = new Label();
             head.AutoSize = true;
             head.Text = "群主端管理 · 远程排队";
             head.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             head.ForeColor = Ui.Ink;
-            head.Location = new Point(P(18), P(12));
+            head.Location = new Point(P(54), P(10));
             Controls.Add(head);
+
+            Label sub = new Label();
+            sub.AutoSize = true;
+            sub.Text = "查看队列 · 确认接入 · 完成 / 跳过 · 暂停叫号 · 生成插队码";
+            sub.Font = new Font("Microsoft YaHei UI", 9f);
+            sub.ForeColor = Ui.Sub;
+            sub.Location = new Point(P(54), P(38));
+            Controls.Add(sub);
+
+            Panel topRule = new Panel();
+            topRule.Location = new Point(P(20), P(70));
+            topRule.Size = new Size(P(700), 1);
+            topRule.BackColor = Ui.Hair;
+            Controls.Add(topRule);
 
             lblInfo = new Label();
             lblInfo.AutoSize = false;
             lblInfo.Size = new Size(P(700), P(22));
-            lblInfo.Location = new Point(P(18), P(44));
+            lblInfo.Location = new Point(P(20), P(82));
             lblInfo.ForeColor = Ui.Sub;
             lblInfo.Font = new Font("Microsoft YaHei UI", 9.5f);
             lblInfo.Text = "正在读取队列…";
             Controls.Add(lblInfo);
 
-            btnConfirm = MakeBtn("确认接入（二次响应）", P(18), P(72), P(160));
+            btnConfirm = UiKit.Primary("确认接入（二次响应）", sc, 20, 112, 160, 30);
             btnConfirm.Click += (o, e) => Post("/api/admin/confirm", "{}");
             Controls.Add(btnConfirm);
-            btnComplete = MakeBtn("完成并叫下一位", P(186), P(72), P(140));
+            btnComplete = UiKit.Ghost("完成并叫下一位", sc, 190, 112, 140, 30);
             btnComplete.Click += (o, e) => Post("/api/admin/complete", "{}");
             Controls.Add(btnComplete);
-            btnSkip = MakeBtn("跳过当前", P(334), P(72), P(90));
+            btnSkip = UiKit.Ghost("跳过当前", sc, 340, 112, 90, 30);
             btnSkip.Click += (o, e) => Post("/api/admin/skip", "{}");
             Controls.Add(btnSkip);
-            btnNotify = MakeBtn("暂停叫号（休息）", P(432), P(72), P(160));
+            btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 112, 160, 30);
             btnNotify.Click += (o, e) => ToggleNotify();
             Controls.Add(btnNotify);
-            btnPrioritize = MakeBtn("置顶选中", P(600), P(104), P(110));
+            btnPrioritize = UiKit.Ghost("置顶选中", sc, 610, 112, 110, 30);
             btnPrioritize.Click += (o, e) => Prioritize();
             Controls.Add(btnPrioritize);
 
             lblCur = new Label();
             lblCur.AutoSize = false;
             lblCur.Size = new Size(P(700), P(24));
-            lblCur.Location = new Point(P(18), P(106));
+            lblCur.Location = new Point(P(20), P(154));
             lblCur.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
             lblCur.ForeColor = Ui.Ink;
             lblCur.Text = "当前叫号：无";
@@ -110,61 +134,79 @@ namespace DshLauncher
             qHead.Text = "等待队列（点选后可按「置顶选中」提升为优先）";
             qHead.ForeColor = Ui.Sub;
             qHead.Font = new Font("Microsoft YaHei UI", 9f);
-            qHead.Location = new Point(P(18), P(136));
+            qHead.Location = new Point(P(20), P(184));
             Controls.Add(qHead);
 
+            FramePanel qFrame = UiKit.Frame(this, sc, 20, 206, 700, 150, Color.White);
             lstQueue = new ListBox();
-            lstQueue.Location = new Point(P(18), P(160));
-            lstQueue.Size = new Size(P(700), P(140));
+            lstQueue.Location = new Point(P(8), P(6));
+            lstQueue.Size = new Size(P(684), P(138));
             lstQueue.Font = new Font("Consolas", 10f);
             lstQueue.IntegralHeight = false;
-            Controls.Add(lstQueue);
+            lstQueue.BorderStyle = BorderStyle.None;
+            lstQueue.BackColor = Color.White;
+            lstQueue.ForeColor = Ui.Ink;
+            qFrame.Controls.Add(lstQueue);
 
-            btnGen = MakeBtn("生成插队码（自动复制）", P(18), P(312), P(180));
+            btnGen = UiKit.Ghost("生成插队码（自动复制）", sc, 20, 366, 180, 30);
             btnGen.Click += (o, e) => GenerateCode();
             Controls.Add(btnGen);
-            btnRefresh = MakeBtn("刷新", P(166), P(312), P(70));
+            btnRefresh = UiKit.Ghost("刷新", sc, 210, 366, 80, 30);
             btnRefresh.Click += (o, e) => { PollOnce(); };
             Controls.Add(btnRefresh);
-            btnClose = MakeBtn("关闭", P(630), P(548), P(90));
-            btnClose.Click += (o, e) => { Close(); };
-            Controls.Add(btnClose);
 
             Label cHead = new Label();
             cHead.AutoSize = true;
             cHead.Text = "插队码（最近 200 个）";
             cHead.ForeColor = Ui.Sub;
             cHead.Font = new Font("Microsoft YaHei UI", 9f);
-            cHead.Location = new Point(P(18), P(348));
+            cHead.Location = new Point(P(20), P(404));
             Controls.Add(cHead);
 
+            FramePanel cFrame = UiKit.Frame(this, sc, 20, 426, 330, 116, Color.White);
             lstCodes = new ListBox();
-            lstCodes.Location = new Point(P(18), P(372));
-            lstCodes.Size = new Size(P(330), P(160));
+            lstCodes.Location = new Point(P(8), P(6));
+            lstCodes.Size = new Size(P(314), P(104));
             lstCodes.Font = new Font("Consolas", 9f);
             lstCodes.IntegralHeight = false;
-            Controls.Add(lstCodes);
+            lstCodes.BorderStyle = BorderStyle.None;
+            lstCodes.BackColor = Color.White;
+            lstCodes.ForeColor = Ui.Ink;
+            cFrame.Controls.Add(lstCodes);
 
+            Label lHead = new Label();
+            lHead.AutoSize = true;
+            lHead.Text = "操作日志";
+            lHead.ForeColor = Ui.Sub;
+            lHead.Font = new Font("Microsoft YaHei UI", 9f);
+            lHead.Location = new Point(P(360), P(404));
+            Controls.Add(lHead);
+
+            FramePanel lFrame = UiKit.Frame(this, sc, 360, 426, 360, 116, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
-            txtLog.BorderStyle = BorderStyle.FixedSingle;
-            txtLog.BackColor = Ui.LogBg;
-            txtLog.ForeColor = Ui.Ink;
+            txtLog.BorderStyle = BorderStyle.None;
+            txtLog.BackColor = Color.White;
+            txtLog.ForeColor = Ui.Grey;
             txtLog.Font = new Font("Consolas", 9f);
-            txtLog.Location = new Point(P(360), P(372));
-            txtLog.Size = new Size(P(358), P(160));
-            Controls.Add(txtLog);
+            txtLog.Location = new Point(P(8), P(6));
+            txtLog.Size = new Size(P(344), P(104));
+            lFrame.Controls.Add(txtLog);
 
             lblMsg = new Label();
             lblMsg.AutoSize = false;
             lblMsg.Size = new Size(P(590), P(24));
-            lblMsg.Location = new Point(P(18), P(548));
+            lblMsg.Location = new Point(P(20), P(556));
             lblMsg.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblMsg.ForeColor = Ui.Green;
             lblMsg.Text = "";
             Controls.Add(lblMsg);
+
+            btnClose = UiKit.Ghost("关闭", sc, 630, 556, 90, 30);
+            btnClose.Click += (o, e) => { Close(); };
+            Controls.Add(btnClose);
 
             tick = new System.Windows.Forms.Timer();
             tick.Interval = 2000;
@@ -172,23 +214,6 @@ namespace DshLauncher
             tick.Start();
             Shown += (o, e) => { AppendLog("已连接排队服务"); PollOnce(); };
             FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } if (instance == this) instance = null; };
-        }
-
-        Button MakeBtn(string text, int x, int y, int w)
-        {
-            Button b = new Button();
-            b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, P(28));
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = Ui.BtnBorder;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xF5, 0xF8, 0xFC);
-            b.BackColor = Ui.Page;
-            b.ForeColor = Ui.Grey;
-            b.Font = new Font("Microsoft YaHei UI", 9.5f);
-            b.Cursor = Cursors.Hand;
-            return b;
         }
 
         void AppendLog(string s)
