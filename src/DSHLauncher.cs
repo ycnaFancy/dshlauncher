@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.7.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.7.1.0")]
+[assembly: System.Reflection.AssemblyVersion("5.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.8.0.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.7.1";
+        public const string Ver = "v5.8.0";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1176,13 +1176,23 @@ namespace DshLauncher
             btnThanks.Click += (o, e) => { WelcomeForm.TryShow(this, true); };
             Controls.Add(btnThanks);
 
+            // v5.7.1-tut：内嵌 6 步安装/适配教程 + 安装包导出
+            var btnTutorial = Ghost("破甲教程", P(364), P(438), P(86), P(24));
+            btnTutorial.Click += (o, e) => { new TutorialForm().Show(this); };
+            Controls.Add(btnTutorial);
+
+            // 免费远程操作服务：匿名排队，排到后提醒，5 分钟不响应自动跳过
+            var btnQueue = Ghost("远程排队", P(458), P(438), P(86), P(24));
+            btnQueue.Click += (o, e) => { QueueForm.ShowSingleton(this); };
+            Controls.Add(btnQueue);
+
             lblUpd = new Label();
             lblUpd.AutoSize = true;
             lblUpd.Text = "";
             lblUpd.ForeColor = Ui.Sub;
             lblUpd.BackColor = Color.Transparent;
             lblUpd.Font = new Font("Microsoft YaHei UI", 9f);
-            lblUpd.Location = new Point(L(364), P(441.5));
+            lblUpd.Location = new Point(L(558), P(441.5));
             Controls.Add(lblUpd);
 
             Paint += (o, e) =>
