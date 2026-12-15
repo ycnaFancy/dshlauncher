@@ -120,7 +120,7 @@ namespace DshLauncher
             lstQueue.IntegralHeight = false;
             Controls.Add(lstQueue);
 
-            btnGen = MakeBtn("生成一个插队码", P(18), P(312), P(140));
+            btnGen = MakeBtn("生成插队码（自动复制）", P(18), P(312), P(180));
             btnGen.Click += (o, e) => GenerateCode();
             Controls.Add(btnGen);
             btnRefresh = MakeBtn("刷新", P(166), P(312), P(70));

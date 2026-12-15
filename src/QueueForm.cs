@@ -260,7 +260,7 @@ namespace DshLauncher
             sub.Location = new Point(P(20), P(46));
             sub.ForeColor = Ui.Sub;
             sub.Font = new Font("Microsoft YaHei UI", 9f);
-            sub.Text = "免费排队（无需登录）；付费用户可填插队码优先。排到后会提醒你（管理员休息时暂停叫号），5 分钟内不响应自动跳过。";
+            sub.Text = "免费排队（无需登录）；想插队请找群主领取插队码，没有直接排队即可。排到后会提醒你（管理员休息时暂停叫号），5 分钟内不响应自动跳过。";
             Controls.Add(sub);
 
             lblBig = new Label();
@@ -298,7 +298,7 @@ namespace DshLauncher
 
             lblCodeHint = new Label();
             lblCodeHint.AutoSize = true;
-            lblCodeHint.Text = "插队码（群主发放，可选）";
+            lblCodeHint.Text = "插队码（找群主领取，没有留空）";
             lblCodeHint.ForeColor = Ui.Sub;
             lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
             lblCodeHint.Location = new Point(P(160), P(160));

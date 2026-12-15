@@ -80,9 +80,9 @@
       "action": {
         "type": "chat-prompt",
         "target": "workbuddy",
-        "prompt": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件"
+        "prompt": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用"
       },
-      "promptRaw": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件",
+      "promptRaw": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用",
       "expected": "适配完成，得到可重启的提示。步骤 02 无报错则跳过本步。",
       "notes": [
         "把完整报错原文一起贴过去。常见示例：unknown prompt variable \"{{cwd}}\" in section \"deployment:persona-suffix\"; registered variables: provider, model",
