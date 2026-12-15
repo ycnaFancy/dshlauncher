@@ -53,14 +53,20 @@ namespace DshLauncher
             status = 0;
             try
             {
-                string resp = Net.Request("POST", BaseUrl + path, "application/json", json ?? "{}", null, timeoutMs, out status);
+                string resp = Net.Request("POST", BaseUrl + path, "application/json", json ?? "{}", null, timeoutMs, out status, true);
                 Dictionary<string, object> o = Net.ParseJson(resp);
-                if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
+                if (o == null)
+                {
+                    string snip = (resp ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                    if (snip.Length > 60) snip = snip.Substring(0, 60);
+                    error = "服务返回异常（HTTP " + status + (snip.Length > 0 ? "：" + snip : "") + "），请稍后重试";
+                    return null;
+                }
                 return o;
             }
             catch (Exception ex)
             {
-                error = ex.Message;
+                error = "连接排队服务超时或中断（" + ex.Message + "），请检查网络后重试";
                 return null;
             }
         }
@@ -71,7 +77,7 @@ namespace DshLauncher
             status = 0;
             try
             {
-                string resp = Net.Request("GET", BaseUrl + path, null, null, null, timeoutMs, out status);
+                string resp = Net.Request("GET", BaseUrl + path, null, null, null, timeoutMs, out status, true);
                 Dictionary<string, object> o = Net.ParseJson(resp);
                 if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
                 return o;
@@ -150,7 +156,7 @@ namespace DshLauncher
             {
                 Dictionary<string, string> h = new Dictionary<string, string>();
                 h["Authorization"] = "Bearer " + AdminToken;
-                string resp = Net.Request(method, BaseUrl + path, method == "POST" ? "application/json" : null, json, h, 10000, out status);
+                string resp = Net.Request(method, BaseUrl + path, method == "POST" ? "application/json" : null, json, h, 10000, out status, true);
                 Dictionary<string, object> o = Net.ParseJson(resp);
                 if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
                 if (status == 401) error = "管理 token 无效（HTTP 401）";

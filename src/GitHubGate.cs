@@ -15,6 +15,10 @@ namespace DshLauncher
     // 极简 HTTP 工具（.NET Framework 4.x HttpWebRequest，强制 TLS1.2）
     internal static class Net
     {
+        // 最近一次响应的 GitHub 匿名配额信息（X-RateLimit-Remaining / Reset）
+        public static long LastRateLimitRemaining = -1;
+        public static long LastRateLimitReset = 0;
+
         public static void InitTls()
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
@@ -23,6 +27,14 @@ namespace DshLauncher
         public static string Request(string method, string url, string contentType, string body,
             Dictionary<string, string> headers, int timeoutMs, out int status)
         {
+            return Request(method, url, contentType, body, headers, timeoutMs, out status, false);
+        }
+
+        // direct=true 时不走系统代理（req.Proxy = null）。排队服务在国内直连可达，
+        // 用户机器上的系统代理（如 127.0.0.1:7897）退出或抖动时会返回 502/超时，故排队请求强制直连。
+        public static string Request(string method, string url, string contentType, string body,
+            Dictionary<string, string> headers, int timeoutMs, out int status, bool direct)
+        {
             InitTls();
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = method;
@@ -30,6 +42,7 @@ namespace DshLauncher
             req.ReadWriteTimeout = timeoutMs;
             req.UserAgent = "dshlauncher/" + Cfg.Ver;
             req.Accept = "application/json";
+            if (direct) req.Proxy = null;
             if (!string.IsNullOrEmpty(contentType)) req.ContentType = contentType;
             if (headers != null)
             {
@@ -52,6 +65,14 @@ namespace DshLauncher
             using (resp)
             {
                 status = (int)resp.StatusCode;
+                try
+                {
+                    string rem = resp.Headers["X-RateLimit-Remaining"];
+                    string rst = resp.Headers["X-RateLimit-Reset"];
+                    if (rem != null) { long v; if (long.TryParse(rem, out v)) LastRateLimitRemaining = v; }
+                    if (rst != null) { long v; if (long.TryParse(rst, out v)) LastRateLimitReset = v; }
+                }
+                catch { }
                 using (Stream s = resp.GetResponseStream())
                 {
                     if (s == null) return "";
@@ -78,6 +99,8 @@ namespace DshLauncher
     {
         public const string KeyToken = "github_token";
         public const string KeyLogin = "github_login";
+        // 匿名接口限流后，记录恢复时间，期间不再发请求（避免继续烧配额/反复报错）
+        public static DateTime LimitedUntil = DateTime.MinValue;
 
         // 直接读 Windows 凭据管理器里的 git GitHub 凭证：不启动 git.exe，避免 Git Credential Manager
         // 弹出 CredentialHelperSelector。目标名可能是新式 git:https://github.com 或旧式 LegacyGeneric:...。
@@ -260,6 +283,12 @@ namespace DshLauncher
             if (username.Length == 0) { error = "请填写 GitHub 用户名"; return false; }
             string want = (repo ?? "").ToLowerInvariant();
             int status;
+            if (DateTime.UtcNow < LimitedUntil)
+            {
+                int mins = Math.Max(1, (int)Math.Ceiling((LimitedUntil - DateTime.UtcNow).TotalMinutes));
+                error = "GitHub 接口限流（匿名接口 60 次/小时），约 " + mins + " 分钟后恢复";
+                return false;
+            }
             try
             {
                 for (int page = 1; page <= 10; page++)
@@ -267,7 +296,16 @@ namespace DshLauncher
                     string url = "https://api.github.com/users/" + Uri.EscapeDataString(username) + "/starred?per_page=100&page=" + page;
                     string json = Net.Request("GET", url, null, null, null, 15000, out status);
                     if (status == 404) { error = "GitHub 用户不存在：" + username; return false; }
-                    if (status == 403) { error = "GitHub 接口限流，请稍后再试"; return false; }
+                    if (status == 403)
+                    {
+                        long reset = Net.LastRateLimitReset;
+                        long nowSec = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                        int mins = reset > nowSec ? (int)Math.Ceiling((reset - nowSec) / 60.0) : 30;
+                        if (mins < 1) mins = 1;
+                        LimitedUntil = DateTime.UtcNow.AddMinutes(mins);
+                        error = "GitHub 接口限流（匿名接口 60 次/小时），约 " + mins + " 分钟后恢复";
+                        return false;
+                    }
                     if (status != 200) { error = "GitHub API HTTP " + status; return false; }
                     JavaScriptSerializer ser = new JavaScriptSerializer();
                     ser.MaxJsonLength = int.MaxValue;
