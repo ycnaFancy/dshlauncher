@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.3.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.4.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.3";
+        public const string Ver = "v5.9.4";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -966,6 +966,11 @@ namespace DshLauncher
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
         [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int v);
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+        [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr hdc, int idx);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr hdc);
 
         public static void Enable()
         {
@@ -973,6 +978,30 @@ namespace DshLauncher
             try { if (SetProcessDpiAwareness(2) == 0) return; } catch { }
             try { SetProcessDPIAware(); } catch { }
         }
+
+        // 构造窗体时句柄还没建，CreateGraphics().DpiX 拿不到真实 DPI（会返回 96），
+        // 导致 125%/150% 缩放下文字放大而控件不放大 → 截断溢出。这里按系统 DPI 取缩放。
+        public static float Scale(IntPtr hwnd)
+        {
+            try { uint dpi = GetDpiForWindow(hwnd); if (dpi >= 96) return dpi / 96f; } catch { }
+            try { uint dpi = GetDpiForSystem(); if (dpi >= 96) return dpi / 96f; } catch { }
+            try
+            {
+                IntPtr dc = GetDC(IntPtr.Zero);
+                if (dc != IntPtr.Zero)
+                {
+                    int dpi = GetDeviceCaps(dc, 88);
+                    ReleaseDC(IntPtr.Zero, dc);
+                    if (dpi >= 96) return dpi / 96f;
+                }
+            }
+            catch { }
+            try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) { float s = g.DpiX / 96f; if (s >= 1f && s > 0f) return s; } } catch { }
+            return 1f;
+        }
+
+        public static float Scale() { return Scale(IntPtr.Zero); }
+        public static string DebugInfo() { try { return GetDpiForSystem() + "/" + GetDpiForWindow(IntPtr.Zero) + "/" + GetDeviceCaps(GetDC(IntPtr.Zero), 88); } catch (Exception e) { return "err:" + e.GetType().Name + ":" + e.Message; } }
     }
 
     internal static class Ui
@@ -989,6 +1018,9 @@ namespace DshLauncher
         public static readonly Color BtnBorder = Color.FromArgb(0xD2, 0xDB, 0xE7);
         public static readonly Color RedBorder = Color.FromArgb(0xEC, 0xB2, 0xAC);
         public static readonly Color Ghost = Color.FromArgb(0xCE, 0xD5, 0xE0);
+        public static readonly Color BlueSoft = Color.FromArgb(0xEE, 0xF4, 0xFE);
+        public static readonly Color HoverBg = Color.FromArgb(0xF5, 0xF8, 0xFC);
+        public static readonly Color PressBg = Color.FromArgb(0xEB, 0xF1, 0xF9);
     }
 
     internal sealed class LauncherForm : Form
@@ -1033,7 +1065,7 @@ namespace DshLauncher
             Cfg.Init();
             Ini.File = Path.Combine(Cfg.ExeDir, "launcher.ini");
             skinNow = string.Equals(Ini.Get("mascot", "deepy"), "clawd", StringComparison.OrdinalIgnoreCase) ? "clawd" : "deepy";
-            using (var g = CreateGraphics()) sc = g.DpiX / 96f;
+            sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
 
             Text = "DSH启动器 " + Cfg.Ver;

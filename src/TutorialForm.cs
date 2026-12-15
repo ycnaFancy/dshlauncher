@@ -174,35 +174,39 @@ namespace DshLauncher
         }
 
         readonly float sc;
-        int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
+        int P(double v) { return UiKit.Px(sc, v); }
 
         readonly TutorialData data;
         readonly List<Button> navButtons = new List<Button>();
+        readonly List<Label> navBadges = new List<Label>();
+        readonly List<Panel> navMarks = new List<Panel>();
         int selected = 0;
         string savedPath = "";
 
         Label lblHead;
         Label lblSub;
+        Label lblEyebrow;
         Label lblStepTitle;
         Label lblMode;
-        TextBox txtPrompt;
         Label lblPromptHead;
-        Label lblPromptLabel;
-        Label lblTarget;
+        TextBox txtPrompt;
         Button btnCopyPrompt;
-        Button btnExport;
-        Button btnOpenFolder;
-        Button btnCopyAt;
         Button btnPlayVideo;
         Button btnCopyRepo;
+        Label lblExpected;
+        Label lblNotes;
         Label lblVideo;
+        Label lblPackHead;
+        Button btnExport;
+        Button btnCopyAt;
+        Button btnOpenFolder;
+        Label lblStatus;
         System.Windows.Forms.Timer starTimer;
         string pendingVideoId = "";
-        Label lblStatus;
 
         public TutorialForm()
         {
-            using (var g = CreateGraphics()) sc = g.DpiX / 96f;
+            sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
 
             data = TutorialData.Load();
@@ -215,7 +219,8 @@ namespace DshLauncher
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
-            ClientSize = new Size(P(920), P(600));
+            ClientSize = new Size(P(920), P(700));
+            UiKit.ApplyIcon(this, UiKit.Skin());
 
             BuildUi();
             SelectStep(0);
@@ -224,12 +229,21 @@ namespace DshLauncher
 
         void BuildUi()
         {
+            // 顶栏：图标 + 标题 + 副标题（与主窗一致的 24px 图标 + 14f 标题）
+            PictureBox ico = new PictureBox();
+            ico.Location = new Point(P(20), P(13));
+            ico.Size = new Size(P(24), P(24));
+            ico.SizeMode = PictureBoxSizeMode.Zoom;
+            ico.BackColor = Color.Transparent;
+            try { ico.Image = Mascot.IcoBitmap(UiKit.Skin(), 128); } catch { }
+            Controls.Add(ico);
+
             lblHead = new Label();
             lblHead.AutoSize = true;
             lblHead.Text = data.Pack.Title;
-            lblHead.Font = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
+            lblHead.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             lblHead.ForeColor = Ui.Ink;
-            lblHead.Location = new Point(P(22), P(14));
+            lblHead.Location = new Point(P(54), P(10));
             Controls.Add(lblHead);
 
             lblSub = new Label();
@@ -238,202 +252,290 @@ namespace DshLauncher
                           "   ·   内核包 " + data.Pack.PackVersion + "   ·   免费 · Star 解锁视频";
             lblSub.Font = new Font("Microsoft YaHei UI", 9f);
             lblSub.ForeColor = Ui.Sub;
-            lblSub.Location = new Point(P(24), P(46));
+            lblSub.Location = new Point(P(54), P(38));
             Controls.Add(lblSub);
 
-            // 左侧步骤导航
-            int navX = P(20), navY = P(82), navW = P(216), navItemH = P(46), navGap = P(6);
+            // 左侧步骤导航：每一项 = 左边序号条 + 序号 + 标题；选中项有蓝色左边条和浅蓝底
+            int navX = P(20), navY = P(84), navW = P(208), navItemH = P(42), navGap = P(6);
             for (int i = 0; i < data.Steps.Count; i++)
             {
                 int idx = i;
                 TutorialStep st = data.Steps[i];
-                Button b = new Button();
-                b.Text = st.Order.ToString("00") + "  " + st.Title;
-                b.TextAlign = ContentAlignment.MiddleLeft;
-                b.Padding = new Padding(P(10), 0, 0, 0);
-                b.Location = new Point(navX, navY + i * (navItemH + navGap));
-                b.Size = new Size(navW, navItemH);
-                b.FlatStyle = FlatStyle.Flat;
-                b.FlatAppearance.BorderSize = 1;
-                b.FlatAppearance.BorderColor = Ui.BtnBorder;
-                b.BackColor = Ui.Page;
-                b.ForeColor = Ui.Grey;
-                b.Font = new Font("Microsoft YaHei UI", 10f);
-                b.Cursor = Cursors.Hand;
-                b.Click += (o, e) => SelectStep(idx);
-                Controls.Add(b);
-                navButtons.Add(b);
+
+                Panel item = new Panel();
+                item.Location = new Point(navX, navY + i * (navItemH + navGap));
+                item.Size = new Size(navW, navItemH);
+                item.BackColor = Ui.Page;
+                item.Cursor = Cursors.Hand;
+
+                Panel mark = new Panel();
+                mark.Location = new Point(0, 0);
+                mark.Size = new Size(P(3), navItemH);
+                mark.BackColor = Ui.Page;
+                mark.Cursor = Cursors.Hand;
+                item.Controls.Add(mark);
+
+                Label num = new Label();
+                num.AutoSize = false;
+                num.Text = st.Order.ToString("00");
+                num.Font = new Font("Consolas", 10f, FontStyle.Bold);
+                num.ForeColor = Ui.Sub;
+                num.BackColor = Color.Transparent;
+                num.TextAlign = ContentAlignment.MiddleLeft;
+                num.Location = new Point(P(14), 0);
+                num.Size = new Size(P(26), navItemH);
+                num.Cursor = Cursors.Hand;
+                item.Controls.Add(num);
+
+                Label txt = new Label();
+                txt.AutoSize = false;
+                txt.Text = st.Title;
+                txt.Font = new Font("Microsoft YaHei UI", 9.5f);
+                txt.ForeColor = Ui.Grey;
+                txt.BackColor = Color.Transparent;
+                txt.TextAlign = ContentAlignment.MiddleLeft;
+                txt.Location = new Point(P(44), 0);
+                txt.Size = new Size(navW - P(52), navItemH);
+                txt.Cursor = Cursors.Hand;
+                item.Controls.Add(txt);
+
+                EventHandler click = (o, e) => SelectStep(idx);
+                item.Click += click;
+                mark.Click += click;
+                num.Click += click;
+                txt.Click += click;
+
+                item.Paint += (o, e) =>
+                {
+                    using (Pen pen = new Pen(Ui.Hair))
+                        e.Graphics.DrawRectangle(pen, 0, 0, item.Width - 1, item.Height - 1);
+                };
+
+                Controls.Add(item);
+                navBadges.Add(num);
+                navMarks.Add(mark);
+                // 占位：把标题 Label 存进按钮列表以复用状态刷新
+                Button hidden = new Button();
+                hidden.Visible = false;
+                Controls.Add(hidden);
+                hidden.Tag = item;
+                navButtons.Add(hidden);
+                item.Tag = txt;
+                navTitleLabels.Add(txt);
             }
 
-            // 右侧内容卡片
-            Panel card = new Panel();
-            card.Location = new Point(P(252), P(82));
-            card.Size = new Size(P(648), P(454));
-            card.BackColor = Ui.LogBg;
-            card.BorderStyle = BorderStyle.FixedSingle;
-            Controls.Add(card);
+            // 顶部发丝线
+            Paint += (o, e) =>
+            {
+                using (Pen pen = new Pen(Ui.Hair))
+                    e.Graphics.DrawLine(pen, 0, P(70), ClientSize.Width, P(70));
+            };
+
+            // 右侧内容卡片：白底 + 发丝线边框
+            FramePanel card = UiKit.Frame(this, sc, 240, 84, 660, 566, Ui.Page);
+
+            lblEyebrow = new Label();
+            lblEyebrow.AutoSize = true;
+            lblEyebrow.Font = new Font("Consolas", 9f, FontStyle.Bold);
+            lblEyebrow.ForeColor = Ui.Sub;
+            lblEyebrow.Location = new Point(P(20), P(16));
+            card.Controls.Add(lblEyebrow);
 
             lblStepTitle = new Label();
-            lblStepTitle.AutoSize = true;
-            lblStepTitle.Font = new Font("Microsoft YaHei UI", 12.5f, FontStyle.Bold);
+            lblStepTitle.AutoSize = false;
+            lblStepTitle.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             lblStepTitle.ForeColor = Ui.Ink;
-            lblStepTitle.Location = new Point(P(16), P(12));
+            lblStepTitle.Location = new Point(P(20), P(34));
+            lblStepTitle.Size = new Size(P(620), P(28));
             card.Controls.Add(lblStepTitle);
 
             lblMode = new Label();
+            lblMode.AutoSize = false;
             lblMode.Font = new Font("Microsoft YaHei UI", 9.5f);
             lblMode.ForeColor = Ui.Grey;
-            lblMode.Location = new Point(P(16), P(42));
-            lblMode.Size = new Size(P(614), P(34));
+            lblMode.Location = new Point(P(20), P(66));
+            lblMode.Size = new Size(P(620), P(22));
             card.Controls.Add(lblMode);
+
+            AddRule(card, 96);
 
             lblPromptHead = new Label();
             lblPromptHead.AutoSize = true;
-            lblPromptHead.Text = "发给谁";
+            lblPromptHead.Text = "要发送的话";
             lblPromptHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPromptHead.ForeColor = Ui.Sub;
-            lblPromptHead.Location = new Point(P(16), P(82));
+            lblPromptHead.Location = new Point(P(20), P(108));
             card.Controls.Add(lblPromptHead);
 
-            lblTarget = new Label();
-            lblTarget.AutoSize = false;
-            lblTarget.Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
-            lblTarget.ForeColor = Ui.Ink;
-            lblTarget.Location = new Point(P(16), P(104));
-            lblTarget.Size = new Size(P(614), P(30));
-            card.Controls.Add(lblTarget);
+            txtPrompt = MakeBox(card, 20, 128, 620, 96);
+            txtPrompt.Font = new Font("Consolas", 10.5f);
 
-            lblPromptLabel = new Label();
-            lblPromptLabel.AutoSize = true;
-            lblPromptLabel.Text = "要发送的话（复制后粘贴到上面位置）";
-            lblPromptLabel.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
-            lblPromptLabel.ForeColor = Ui.Sub;
-            lblPromptLabel.Location = new Point(P(16), P(142));
-            card.Controls.Add(lblPromptLabel);
-
-            txtPrompt = MakeBox(card, 16, 164, 614, 90);
-            txtPrompt.Font = new Font("Consolas", 11f);
-
-            btnCopyPrompt = MakeAction(card, "复制这段话", 16, 264, 110);
+            btnCopyPrompt = UiKit.Primary("复制这段话", sc, 20, 234, 112, 28);
             btnCopyPrompt.Click += (o, e) => CopyPrompt();
+            card.Controls.Add(btnCopyPrompt);
 
-            btnPlayVideo = MakeAction(card, "▶ 播放本步视频", 136, 264, 150);
+            btnPlayVideo = UiKit.Ghost("▶ 播放本步视频", sc, 142, 234, 140, 28);
             btnPlayVideo.Click += (o, e) => PlayVideo();
+            card.Controls.Add(btnPlayVideo);
 
-            btnCopyRepo = MakeAction(card, "打开 GitHub 点 Star", 292, 264, 160);
+            btnCopyRepo = UiKit.Ghost("打开 GitHub 点 Star", sc, 292, 234, 156, 28);
             btnCopyRepo.Click += (o, e) => OpenRepoAndWatch();
+            card.Controls.Add(btnCopyRepo);
+
+            // 预期结果
+            Label lblExpectedHead = new Label();
+            lblExpectedHead.AutoSize = true;
+            lblExpectedHead.Text = "预期结果";
+            lblExpectedHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            lblExpectedHead.ForeColor = Ui.Sub;
+            lblExpectedHead.Location = new Point(P(20), P(276));
+            card.Controls.Add(lblExpectedHead);
+
+            lblExpected = new Label();
+            lblExpected.AutoSize = false;
+            lblExpected.Font = new Font("Microsoft YaHei UI", 9.5f);
+            lblExpected.ForeColor = Ui.Ink;
+            lblExpected.Location = new Point(P(20), P(295));
+            lblExpected.Size = new Size(P(620), P(38));
+            card.Controls.Add(lblExpected);
+
+            // 注意事项
+            Label lblNotesHead = new Label();
+            lblNotesHead.AutoSize = true;
+            lblNotesHead.Text = "注意事项";
+            lblNotesHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            lblNotesHead.ForeColor = Ui.Sub;
+            lblNotesHead.Location = new Point(P(20), P(340));
+            card.Controls.Add(lblNotesHead);
+
+            lblNotes = new Label();
+            lblNotes.AutoSize = false;
+            lblNotes.Font = new Font("Microsoft YaHei UI", 9f);
+            lblNotes.ForeColor = Ui.Grey;
+            lblNotes.Location = new Point(P(20), P(359));
+            lblNotes.Size = new Size(P(620), P(76));
+            card.Controls.Add(lblNotes);
 
             lblVideo = new Label();
             lblVideo.AutoSize = false;
-            lblVideo.Location = new Point(P(16), P(304));
-            lblVideo.Size = new Size(P(614), P(24));
+            lblVideo.Location = new Point(P(20), P(438));
+            lblVideo.Size = new Size(P(620), P(20));
             lblVideo.ForeColor = Ui.Sub;
             lblVideo.Font = new Font("Microsoft YaHei UI", 9f);
             card.Controls.Add(lblVideo);
 
-            Label lblPackHead = new Label();
+            AddRule(card, 462);
+
+            lblPackHead = new Label();
             lblPackHead.AutoSize = true;
             lblPackHead.Text = "安装包";
             lblPackHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPackHead.ForeColor = Ui.Sub;
-            lblPackHead.Location = new Point(P(16), P(336));
+            lblPackHead.Location = new Point(P(20), P(472));
             card.Controls.Add(lblPackHead);
 
-            btnExport = MakeAction(card, "导出安装包", 16, 358, 110);
+            btnExport = UiKit.Ghost("导出安装包", sc, 20, 492, 110, 28);
             btnExport.Click += (o, e) => ExportPack();
+            card.Controls.Add(btnExport);
 
-            btnCopyAt = MakeAction(card, "复制 @路径", 136, 358, 100);
+            btnCopyAt = UiKit.Ghost("复制 @路径", sc, 140, 492, 106, 28);
             btnCopyAt.Click += (o, e) => CopyAtPath();
+            card.Controls.Add(btnCopyAt);
 
-            btnOpenFolder = MakeAction(card, "打开所在目录", 246, 358, 116);
+            btnOpenFolder = UiKit.Ghost("打开所在目录", sc, 256, 492, 118, 28);
             btnOpenFolder.Click += (o, e) => OpenFolder();
+            card.Controls.Add(btnOpenFolder);
 
-            Paint += (o, e) =>
-            {
-                using (var pen = new Pen(Ui.Hair))
-                    e.Graphics.DrawLine(pen, 0, P(72), ClientSize.Width, P(72));
-            };
-
+            // 底部状态条
             lblStatus = new Label();
             lblStatus.AutoSize = false;
-            lblStatus.Location = new Point(P(22), P(552));
-            lblStatus.Size = new Size(P(700), P(36));
+            lblStatus.Location = new Point(P(22), P(662));
+            lblStatus.Size = new Size(P(760), P(24));
             lblStatus.ForeColor = Ui.Sub;
             lblStatus.Font = new Font("Microsoft YaHei UI", 9f);
+            lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(lblStatus);
 
-            Button btnClose = Ghost("关闭", P(808), P(550), P(88), P(28));
+            Button btnClose = UiKit.Ghost("关闭", sc, 812, 660, 88, 28);
             btnClose.Click += (o, e) => Close();
             Controls.Add(btnClose);
         }
 
-        TextBox MakeBox(Control parent, int x, int y, int w, int h)
+        readonly List<Label> navTitleLabels = new List<Label>();
+
+        void AddRule(Control parent, double y)
         {
+            Panel rule = new Panel();
+            rule.Location = new Point(P(20), P(y));
+            rule.Size = new Size(P(620), 1);
+            rule.BackColor = Ui.Hair;
+            parent.Controls.Add(rule);
+        }
+
+        TextBox MakeBox(Control parent, double x, double y, double w, double h)
+        {
+            FramePanel box = UiKit.Frame(parent, sc, x, y, w, h, Color.White);
             TextBox t = new TextBox();
-            t.Location = new Point(P(x), P(y));
-            t.Size = new Size(P(w), P(h));
+            t.Location = new Point(P(10), P(8));
+            t.Size = new Size(P(w - 20), P(h - 16));
             t.Multiline = true;
             t.ReadOnly = true;
-            t.BorderStyle = BorderStyle.FixedSingle;
+            t.TabStop = false;
+            t.BorderStyle = BorderStyle.None;
             t.BackColor = Color.White;
             t.ForeColor = Ui.Ink;
             t.Font = new Font("Microsoft YaHei UI", 9.5f);
             t.ScrollBars = ScrollBars.Vertical;
             t.WordWrap = true;
-            parent.Controls.Add(t);
+            box.Controls.Add(t);
             return t;
-        }
-
-        Button MakeAction(Control parent, string text, int x, int y, int w)
-        {
-            Button b = Ghost(text, P(x), P(y), P(w), P(28));
-            parent.Controls.Add(b);
-            return b;
-        }
-
-        Button Ghost(string text, int x, int y, int w, int h)
-        {
-            Button b = new Button();
-            b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, h);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = Ui.BtnBorder;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xF5, 0xF8, 0xFC);
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(0xEB, 0xF1, 0xF9);
-            b.BackColor = Ui.Page;
-            b.ForeColor = Ui.Grey;
-            b.Font = new Font("Microsoft YaHei UI", 9.5f);
-            b.Cursor = Cursors.Hand;
-            return b;
         }
 
         void SelectStep(int idx)
         {
             if (idx < 0 || idx >= data.Steps.Count) return;
             selected = idx;
-            for (int i = 0; i < navButtons.Count; i++)
+            for (int i = 0; i < navTitleLabels.Count; i++)
             {
                 bool on = i == idx;
-                navButtons[i].BackColor = on ? Color.FromArgb(0xEE, 0xF4, 0xFE) : Ui.Page;
-                navButtons[i].ForeColor = on ? Ui.Blue : Ui.Grey;
-                navButtons[i].FlatAppearance.BorderColor = on ? Ui.Blue : Ui.BtnBorder;
+                Panel item = navButtons[i].Tag as Panel;
+                if (item != null)
+                {
+                    item.BackColor = on ? Ui.BlueSoft : Ui.Page;
+                    item.Invalidate();
+                }
+                navBadges[i].ForeColor = on ? Ui.Blue : Ui.Sub;
+                navTitleLabels[i].ForeColor = on ? Ui.Blue : Ui.Grey;
+                navTitleLabels[i].Font = new Font("Microsoft YaHei UI", 9.5f, on ? FontStyle.Bold : FontStyle.Regular);
+                navMarks[i].BackColor = on ? Ui.Blue : Ui.Page;
             }
 
             TutorialStep st = data.Steps[idx];
-            lblStepTitle.Text = "第 " + st.Order + " 步 · " + st.Title;
-
-            lblMode.Visible = false;
-            lblTarget.Text = TargetDisplay(st);
-            lblPromptLabel.Text = string.IsNullOrEmpty(st.PromptRaw) ? "操作说明" : "要发送的话（复制后粘贴到上面位置）";
+            lblEyebrow.Text = "STEP " + st.Order.ToString("00") + " / " + data.Steps.Count.ToString("00");
+            lblStepTitle.Text = st.Title;
+            lblMode.Text = TargetDisplay(st);
+            lblPromptHead.Text = string.IsNullOrEmpty(st.PromptRaw) ? "操作说明" : "要发送的话（复制后粘贴到上面位置）";
             RefreshPromptText();
+
+            lblExpected.Text = string.IsNullOrWhiteSpace(st.Expected) ? "—" : st.Expected;
+            if (st.Notes.Count == 0) lblNotes.Text = "—";
+            else
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (string n in st.Notes)
+                {
+                    if (sb.Length > 0) sb.Append(Environment.NewLine);
+                    sb.Append("· ").Append(n);
+                }
+                lblNotes.Text = sb.ToString();
+            }
 
             // 第一步才有安装包相关按钮
             bool isInstall = st.ActionType == "download-then-prompt";
             btnExport.Visible = isInstall;
             btnCopyAt.Visible = isInstall;
             btnOpenFolder.Visible = isInstall;
+            lblPackHead.Visible = isInstall;
             btnCopyPrompt.Visible = !string.IsNullOrEmpty(st.PromptRaw);
 
             // 视频免费，但需 GitHub 登录并给项目点 Star（点击播放时实时校验）
@@ -613,6 +715,7 @@ namespace DshLauncher
             }
             if (hasPrompt) { txtPrompt.Text = shown; txtPrompt.ForeColor = Ui.Ink; }
             else { txtPrompt.Text = string.IsNullOrEmpty(st.Instruction) ? "（本步无需发送消息）" : st.Instruction; txtPrompt.ForeColor = Ui.Grey; }
+            try { txtPrompt.SelectionStart = 0; txtPrompt.SelectionLength = 0; } catch { }
         }
 
         void RefreshStatus()
