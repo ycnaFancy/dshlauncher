@@ -19,6 +19,7 @@ namespace DshLauncher
         public int Order;
         public string Title = "";
         public string ActionType = "";
+        public string ActionTarget = "";
         public string Instruction = "";
         public string PromptRaw = "";
         public string Expected = "";
@@ -131,6 +132,7 @@ namespace DshLauncher
                         if (a != null)
                         {
                             if (a.ContainsKey("type")) st.ActionType = Convert.ToString(a["type"]);
+                            if (a.ContainsKey("target")) st.ActionTarget = Convert.ToString(a["target"]);
                             if (a.ContainsKey("instruction")) st.Instruction = Convert.ToString(a["instruction"]);
                             if (a.ContainsKey("prompt") && string.IsNullOrEmpty(st.PromptRaw))
                                 st.PromptRaw = Convert.ToString(a["prompt"]);
@@ -158,9 +160,17 @@ namespace DshLauncher
         {
             login = GitHub.Login;
             string token = GitHub.DetectLocalToken();
-            if (string.IsNullOrEmpty(token)) return false;
             string err;
-            return GitHub.CheckStar(token, GitHub.Repo, out err);
+            if (!string.IsNullOrEmpty(token))
+            {
+                if (GitHub.CheckStar(token, GitHub.Repo, out err)) return true;
+            }
+            // 没有本机 token 时，按保存的 GitHub 用户名查公开 Star 列表
+            if (!string.IsNullOrEmpty(login))
+            {
+                if (GitHub.CheckUserStar(login, GitHub.Repo, out err)) return true;
+            }
+            return false;
         }
 
         readonly float sc;
@@ -176,11 +186,9 @@ namespace DshLauncher
         Label lblStepTitle;
         Label lblMode;
         TextBox txtPrompt;
-        TextBox txtExpected;
-        TextBox txtNotes;
         Label lblPromptHead;
-        Label lblNotesHead;
-        Label lblExpectedHead;
+        Label lblPromptLabel;
+        Label lblTarget;
         Button btnCopyPrompt;
         Button btnExport;
         Button btnOpenFolder;
@@ -277,57 +285,61 @@ namespace DshLauncher
 
             lblPromptHead = new Label();
             lblPromptHead.AutoSize = true;
-            lblPromptHead.Text = "要发送的话";
+            lblPromptHead.Text = "发给谁";
             lblPromptHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPromptHead.ForeColor = Ui.Sub;
             lblPromptHead.Location = new Point(P(16), P(82));
             card.Controls.Add(lblPromptHead);
 
-            txtPrompt = MakeBox(card, 16, 102, 614, 70);
-            txtPrompt.Font = new Font("Consolas", 10f);
+            lblTarget = new Label();
+            lblTarget.AutoSize = false;
+            lblTarget.Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
+            lblTarget.ForeColor = Ui.Ink;
+            lblTarget.Location = new Point(P(16), P(104));
+            lblTarget.Size = new Size(P(614), P(30));
+            card.Controls.Add(lblTarget);
 
-            btnCopyPrompt = MakeAction(card, "复制这段", 16, 178, 88);
+            lblPromptLabel = new Label();
+            lblPromptLabel.AutoSize = true;
+            lblPromptLabel.Text = "要发送的话（复制后粘贴到上面位置）";
+            lblPromptLabel.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            lblPromptLabel.ForeColor = Ui.Sub;
+            lblPromptLabel.Location = new Point(P(16), P(142));
+            card.Controls.Add(lblPromptLabel);
+
+            txtPrompt = MakeBox(card, 16, 164, 614, 90);
+            txtPrompt.Font = new Font("Consolas", 11f);
+
+            btnCopyPrompt = MakeAction(card, "复制这段话", 16, 264, 110);
             btnCopyPrompt.Click += (o, e) => CopyPrompt();
 
-            btnExport = MakeAction(card, "导出安装包", 110, 178, 104);
-            btnExport.Click += (o, e) => ExportPack();
-
-            btnCopyAt = MakeAction(card, "复制 @路径", 220, 178, 96);
-            btnCopyAt.Click += (o, e) => CopyAtPath();
-
-            btnOpenFolder = MakeAction(card, "打开所在目录", 322, 178, 112);
-            btnOpenFolder.Click += (o, e) => OpenFolder();
-
-            btnPlayVideo = MakeAction(card, "▶ 播放本步视频", 440, 178, 136);
+            btnPlayVideo = MakeAction(card, "▶ 播放本步视频", 136, 264, 150);
             btnPlayVideo.Click += (o, e) => PlayVideo();
-
-            lblExpectedHead = new Label();
-            lblExpectedHead.AutoSize = true;
-            lblExpectedHead.Text = "预期结果";
-            lblExpectedHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
-            lblExpectedHead.ForeColor = Ui.Sub;
-            lblExpectedHead.Location = new Point(P(16), P(216));
-            card.Controls.Add(lblExpectedHead);
-
-            txtExpected = MakeBox(card, 16, 236, 614, 44);
-
-            lblNotesHead = new Label();
-            lblNotesHead.AutoSize = true;
-            lblNotesHead.Text = "注意事项";
-            lblNotesHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
-            lblNotesHead.ForeColor = Ui.Sub;
-            lblNotesHead.Location = new Point(P(16), P(288));
-            card.Controls.Add(lblNotesHead);
-
-            txtNotes = MakeBox(card, 16, 308, 614, 104);
 
             lblVideo = new Label();
             lblVideo.AutoSize = false;
-            lblVideo.Location = new Point(P(16), P(418));
+            lblVideo.Location = new Point(P(16), P(304));
             lblVideo.Size = new Size(P(614), P(24));
             lblVideo.ForeColor = Ui.Sub;
             lblVideo.Font = new Font("Microsoft YaHei UI", 9f);
             card.Controls.Add(lblVideo);
+
+            Label lblPackHead = new Label();
+            lblPackHead.AutoSize = true;
+            lblPackHead.Text = "安装包";
+            lblPackHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            lblPackHead.ForeColor = Ui.Sub;
+            lblPackHead.Location = new Point(P(16), P(336));
+            card.Controls.Add(lblPackHead);
+
+            btnExport = MakeAction(card, "导出安装包", 16, 358, 110);
+            btnExport.Click += (o, e) => ExportPack();
+
+            btnCopyAt = MakeAction(card, "复制 @路径", 136, 358, 100);
+            btnCopyAt.Click += (o, e) => CopyAtPath();
+
+            btnOpenFolder = MakeAction(card, "打开所在目录", 246, 358, 116);
+            btnOpenFolder.Click += (o, e) => OpenFolder();
 
             Paint += (o, e) =>
             {
@@ -405,21 +417,10 @@ namespace DshLauncher
             TutorialStep st = data.Steps[idx];
             lblStepTitle.Text = "第 " + st.Order + " 步 · " + st.Title;
 
-            string mode;
-            if (st.ActionType == "download-then-prompt")
-                mode = "操作：导出安装包 → 复制 @路径 → 在 DSH 会话里发送。导出后会校验 SHA256。";
-            else if (st.ActionType == "chat-prompt")
-                mode = "操作：" + (st.Instruction ?? "") + (st.ActionType == "chat-prompt" ? "（发送后等待回复，不要自己动手改代码）" : "");
-            else
-                mode = "操作：" + st.Instruction;
-            lblMode.Text = mode;
-
+            lblMode.Visible = false;
+            lblTarget.Text = TargetDisplay(st);
+            lblPromptLabel.Text = string.IsNullOrEmpty(st.PromptRaw) ? "操作说明" : "要发送的话（复制后粘贴到上面位置）";
             RefreshPromptText();
-
-            StringBuilder sb = new StringBuilder();
-            foreach (string n in st.Notes) sb.AppendLine("· " + n);
-            txtNotes.Text = sb.ToString().TrimEnd();
-            txtExpected.Text = st.Expected;
 
             // 第一步才有安装包相关按钮
             bool isInstall = st.ActionType == "download-then-prompt";
@@ -435,6 +436,21 @@ namespace DshLauncher
             lblVideo.Text = "视频讲解（免费 · GitHub 登录并 Star 后解锁）：" + (st.VideoTitle ?? st.Title);
 
             RefreshStatus();
+        }
+
+        string TargetDisplay(TutorialStep st)
+        {
+            string t = (st.ActionTarget ?? "").Trim();
+            if (t.Length == 0 && st.ActionType == "download-then-prompt") t = "dsh";
+            if (t.Length == 0 && st.ActionType == "chat-prompt") t = "dsh";
+            if (t.Length == 0 && !string.IsNullOrEmpty(st.PromptRaw)) t = "dsh";
+            switch (t.ToLowerInvariant())
+            {
+                case "dsh": return "发给：DSH 会话（打开 DeepSeek Harness，把下面这段话粘进对话框发送）";
+                case "workbuddy": return "发给：WorkBuddy 会话（打开 WorkBuddy，把下面这段话粘进对话框发送）";
+                case "": return "本步无需发送消息，按下方说明操作即可。";
+                default: return "发给：" + t;
+            }
         }
 
         string ResolvePrompt()
@@ -588,8 +604,8 @@ namespace DshLauncher
             {
                 shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「导出安装包」，路径会自动填入>" : savedPath);
             }
-            txtPrompt.Text = hasPrompt ? shown : "（本步无需发送指令）";
-            txtPrompt.ForeColor = hasPrompt ? Ui.Ink : Ui.Sub;
+            if (hasPrompt) { txtPrompt.Text = shown; txtPrompt.ForeColor = Ui.Ink; }
+            else { txtPrompt.Text = string.IsNullOrEmpty(st.Instruction) ? "（本步无需发送消息）" : st.Instruction; txtPrompt.ForeColor = Ui.Grey; }
         }
 
         void RefreshStatus()

@@ -230,305 +230,47 @@ namespace DshLauncher
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
+        // 公开接口按 GitHub 用户名查 Star 列表（无需 token）：GET /users/{login}/starred
+        public static bool CheckUserStar(string username, string repo, out string error)
+        {
+            error = "";
+            username = (username ?? "").Trim();
+            if (username.StartsWith("@")) username = username.Substring(1);
+            if (username.Length == 0) { error = "请填写 GitHub 用户名"; return false; }
+            string want = (repo ?? "").ToLowerInvariant();
+            int status;
+            try
+            {
+                for (int page = 1; page <= 10; page++)
+                {
+                    string url = "https://api.github.com/users/" + Uri.EscapeDataString(username) + "/starred?per_page=100&page=" + page;
+                    string json = Net.Request("GET", url, null, null, null, 15000, out status);
+                    if (status == 404) { error = "GitHub 用户不存在：" + username; return false; }
+                    if (status == 403) { error = "GitHub 接口限流，请稍后再试"; return false; }
+                    if (status != 200) { error = "GitHub API HTTP " + status; return false; }
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    ser.MaxJsonLength = int.MaxValue;
+                    System.Collections.IEnumerable arr = ser.DeserializeObject(json) as System.Collections.IEnumerable;
+                    if (arr == null) return false;
+                    int count = 0;
+                    foreach (object o in arr)
+                    {
+                        count++;
+                        Dictionary<string, object> d = o as Dictionary<string, object>;
+                        if (d != null && d.ContainsKey("full_name") &&
+                            Convert.ToString(d["full_name"]).ToLowerInvariant() == want) return true;
+                    }
+                    if (count < 100) return false;
+                }
+            }
+            catch (Exception ex) { error = ex.Message; return false; }
+            return false;
+        }
+
         public static string RepoUrl(string repo)
         {
             return "https://github.com/" + repo;
         }
     }
 
-    // GitHub 登录 + Star 解锁对话框（OAuth Device Flow）。ShowDialog 返回 OK 表示已解锁。
-    internal sealed class StarGateForm : Form
-    {
-        readonly string repo;
-        string deviceCode = "";
-        string userCode = "";
-        string verifyUri = "https://github.com/login/device";
-        int intervalSec = 5;
-        System.Windows.Forms.Timer poll;
-
-        Label lblStep;
-        Label lblCode;
-        Label lblStatus;
-        Button btnOpen;
-        Button btnAuthorize;
-        Button btnRecheck;
-        Button btnStarPage;
-        Button btnClose;
-
-        public bool Unlocked { get; private set; }
-
-        public StarGateForm()
-        {
-            repo = GitHub.Repo;
-            Text = "GitHub 登录 · Star 解锁视频";
-            AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(520, 360);
-            BackColor = Ui.Page;
-            Font = new Font("Microsoft YaHei UI", 10f);
-
-            Label head = new Label();
-            head.AutoSize = true;
-            head.Text = "给项目点 Star，解锁视频教程";
-            head.Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold);
-            head.ForeColor = Ui.Ink;
-            head.Location = new Point(20, 16);
-            Controls.Add(head);
-
-            Label sub = new Label();
-            sub.AutoSize = false;
-            sub.Size = new Size(480, 44);
-            sub.Location = new Point(20, 48);
-            sub.ForeColor = Ui.Sub;
-            sub.Font = new Font("Microsoft YaHei UI", 9f);
-            sub.Text = "教程视频完全免费。登录 GitHub 并给项目点一个 Star 即可解锁。";
-            Controls.Add(sub);
-
-            lblStep = new Label();
-            lblStep.AutoSize = false;
-            lblStep.Size = new Size(480, 24);
-            lblStep.Location = new Point(20, 98);
-            lblStep.ForeColor = Ui.Grey;
-            lblStep.Font = new Font("Microsoft YaHei UI", 9.5f);
-            lblStep.Text = "正在向 GitHub 申请登录验证码…";
-            Controls.Add(lblStep);
-
-            lblCode = new Label();
-            lblCode.AutoSize = false;
-            lblCode.Size = new Size(480, 46);
-            lblCode.Location = new Point(20, 124);
-            lblCode.ForeColor = Ui.Blue;
-            lblCode.Font = new Font("Consolas", 28f, FontStyle.Bold);
-            lblCode.Text = "— — — —";
-            lblCode.TextAlign = ContentAlignment.MiddleCenter;
-            Controls.Add(lblCode);
-
-            btnOpen = MakeBtn("复制验证码并打开 GitHub", 20, 180, 230);
-            btnOpen.Click += (o, e) => OpenVerify();
-            btnOpen.Enabled = false;
-            Controls.Add(btnOpen);
-
-            btnAuthorize = MakeBtn("我已完成授权，继续", 260, 180, 190);
-            btnAuthorize.Click += (o, e) => PollOnce();
-            btnAuthorize.Enabled = false;
-            Controls.Add(btnAuthorize);
-
-            btnStarPage = MakeBtn("打开项目页点 Star", 20, 216, 230);
-            btnStarPage.Click += (o, e) => OpenUrl(GitHub.RepoUrl(repo));
-            btnStarPage.Visible = false;
-            Controls.Add(btnStarPage);
-
-            btnRecheck = MakeBtn("我已 Star，重新检查", 260, 216, 190);
-            btnRecheck.Click += (o, e) => RecheckStar();
-            btnRecheck.Visible = false;
-            Controls.Add(btnRecheck);
-
-            lblStatus = new Label();
-            lblStatus.AutoSize = false;
-            lblStatus.Size = new Size(480, 60);
-            lblStatus.Location = new Point(20, 256);
-            lblStatus.ForeColor = Ui.Sub;
-            lblStatus.Font = new Font("Microsoft YaHei UI", 9f);
-            lblStatus.Text = "";
-            Controls.Add(lblStatus);
-
-            btnClose = MakeBtn("关闭", 410, 318, 90);
-            btnClose.Click += (o, e) => { Close(); };
-            Controls.Add(btnClose);
-
-            Shown += (o, e) => { BeginFlow(); };
-            FormClosed += (o, e) => { if (poll != null) { poll.Stop(); poll.Dispose(); } };
-        }
-
-        Button MakeBtn(string text, int x, int y, int w)
-        {
-            Button b = new Button();
-            b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, 30);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = Ui.BtnBorder;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xF5, 0xF8, 0xFC);
-            b.BackColor = Ui.Page;
-            b.ForeColor = Ui.Grey;
-            b.Font = new Font("Microsoft YaHei UI", 9.5f);
-            b.Cursor = Cursors.Hand;
-            return b;
-        }
-
-        static void OpenUrl(string url)
-        {
-            try { Process.Start(url); } catch { }
-        }
-
-        void OpenVerify()
-        {
-            if (!string.IsNullOrEmpty(userCode))
-            {
-                try { Clipboard.SetText(userCode); } catch { }
-            }
-            OpenUrl(verifyUri);
-            lblStatus.Text = "已复制验证码并打开 GitHub：粘贴验证码 → 授权登录。";
-        }
-
-        void BeginFlow()
-        {
-            // 本机已有 GitHub 登录态（git 凭证或 launcher.ini）时直接用，不需要 client_id。
-            string local = GitHub.DetectLocalToken();
-            if (!string.IsNullOrEmpty(local))
-            {
-                lblStep.Text = "检测到本机 GitHub 登录，正在校验 Star 状态…";
-                lblStatus.Text = "正在使用本机保存的 GitHub 登录态。";
-                CheckWithToken(local);
-                return;
-            }
-            Thread t = new Thread(() =>
-            {
-                string err;
-                Dictionary<string, object> o = GitHub.StartDeviceFlow(out err);
-                if (IsDisposed) return;
-                BeginInvoke(new Action(() =>
-                {
-                    if (o == null)
-                    {
-                        lblStep.Text = "无法开始 GitHub 登录";
-                        lblStatus.ForeColor = Ui.Red;
-                        lblStatus.Text = err;
-                        return;
-                    }
-                    deviceCode = Convert.ToString(o.ContainsKey("device_code") ? o["device_code"] : "");
-                    userCode = Convert.ToString(o.ContainsKey("user_code") ? o["user_code"] : "");
-                    if (o.ContainsKey("verification_uri")) verifyUri = Convert.ToString(o["verification_uri"]);
-                    if (o.ContainsKey("interval")) { try { intervalSec = Convert.ToInt32(o["interval"]); } catch { } }
-                    if (intervalSec < 5) intervalSec = 5;
-                    lblStep.Text = "1. 点下方按钮打开 GitHub  2. 输入验证码  3. 授权后等待自动完成";
-                    lblCode.Text = userCode;
-                    lblCode.ForeColor = Ui.Blue;
-                    btnOpen.Enabled = true;
-                    btnAuthorize.Enabled = true;
-                    lblStatus.ForeColor = Ui.Sub;
-                    lblStatus.Text = "验证码有效期约 15 分钟。登录后会自动检测 Star 状态。";
-                    OpenVerify();
-                    poll = new System.Windows.Forms.Timer();
-                    poll.Interval = intervalSec * 1000;
-                    poll.Tick += (o2, e2) => PollOnce();
-                    poll.Start();
-                }));
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
-        void PollOnce()
-        {
-            if (string.IsNullOrEmpty(deviceCode))
-            {
-                string saved = GitHub.DetectLocalToken();
-                if (!string.IsNullOrEmpty(saved)) CheckWithToken(saved);
-                return;
-            }
-            string dc = deviceCode;
-            Thread t = new Thread(() =>
-            {
-                string err;
-                string token = GitHub.PollDeviceFlow(dc, out err);
-                if (IsDisposed) return;
-                BeginInvoke(new Action(() =>
-                {
-                    if (token != null)
-                    {
-                        if (poll != null) poll.Stop();
-                        deviceCode = "";
-                        btnOpen.Enabled = false;
-                        btnAuthorize.Enabled = false;
-                        lblStep.Text = "2. 登录成功，正在检查 Star 状态…";
-                        lblCode.Text = "✓";
-                        lblCode.ForeColor = Ui.Green;
-                        CheckWithToken(token);
-                    }
-                    else if (err != "pending")
-                    {
-                        if (err == "expired_token") lblStatus.Text = "验证码已过期，请关闭后重开。";
-                        else if (err == "access_denied") lblStatus.Text = "你拒绝了授权，可关闭后重试。";
-                        else lblStatus.Text = "等待授权中…（" + err + "）";
-                    }
-                }));
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
-        void CheckWithToken(string token)
-        {
-            Thread t = new Thread(() =>
-            {
-                string lerr;
-                string login = GitHub.GetLogin(token, out lerr);
-                string serr;
-                bool starred = GitHub.CheckStar(token, repo, out serr);
-                if (IsDisposed) return;
-                BeginInvoke(new Action(() =>
-                {
-                    if (starred)
-                    {
-                        Unlocked = true;
-                        GitHub.SaveToken(token, login);
-                        if (poll != null) poll.Stop();
-                        lblStep.Text = "已确认 Star，视频已解锁！";
-                        lblCode.Text = "✓";
-                        lblCode.ForeColor = Ui.Green;
-                        lblStatus.ForeColor = Ui.Green;
-                        lblStatus.Text = "谢谢支持" + (string.IsNullOrEmpty(login) ? "" : "，" + login) + "！";
-                        DialogResult = DialogResult.OK;
-                        return;
-                    }
-                    GitHub.SaveToken(token, login);
-                    if (!string.IsNullOrEmpty(serr) && serr.StartsWith("GitHub API"))
-                    {
-                        lblStep.Text = "已登录，但查询 Star 失败";
-                        lblStatus.ForeColor = Ui.Red;
-                        lblStatus.Text = serr;
-                    }
-                    else
-                    {
-                        lblStep.Text = "还没检测到 Star：点下方打开项目页，点 Star 后回来按「重新检查」";
-                        lblCode.Text = "☆";
-                        lblCode.ForeColor = Ui.Sub;
-                        lblStatus.ForeColor = Ui.Sub;
-                        lblStatus.Text = "登录账号：" + (string.IsNullOrEmpty(login) ? "已登录" : login) +
-                                         " · 目标仓库：" + repo;
-                    }
-                    btnStarPage.Visible = true;
-                    btnRecheck.Visible = true;
-                }));
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
-        void RecheckStar()
-        {
-            string token = GitHub.DetectLocalToken();
-            if (string.IsNullOrEmpty(token)) { BeginFlow(); return; }
-            string err;
-            bool starred = GitHub.CheckStar(token, repo, out err);
-            if (starred)
-            {
-                Unlocked = true;
-                GitHub.SaveToken(token, GitHub.Login);
-                lblStatus.ForeColor = Ui.Green;
-                lblStatus.Text = "已确认 Star，视频已解锁！";
-                DialogResult = DialogResult.OK;
-            }
-            else
-            {
-                lblStatus.ForeColor = Ui.Red;
-                lblStatus.Text = string.IsNullOrEmpty(err) ? "还没检测到 Star，请先给 " + repo + " 点 Star 再按重新检查。" : err;
-            }
-        }
-    }
 }
