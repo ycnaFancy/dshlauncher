@@ -276,7 +276,7 @@ namespace DshLauncher
             lblPos.Location = new Point(P(20), P(130));
             lblPos.Font = new Font("Microsoft YaHei UI", 10f);
             lblPos.ForeColor = Ui.Grey;
-            lblPos.Text = "服务地址：" + RemoteQueue.BaseUrl;
+            lblPos.Text = "正在连接排队服务…";
             Controls.Add(lblPos);
 
             Label nameHead = new Label();
@@ -361,7 +361,7 @@ namespace DshLauncher
             tick.Start();
             Shown += (o, e) =>
             {
-                AppendLog("排队服务：" + RemoteQueue.BaseUrl);
+                AppendLog("排队服务已连接");
                 if (!string.IsNullOrEmpty(ticket)) { AppendLog("已恢复上次的排队票据：" + ticket); }
                 PollTick();
             };

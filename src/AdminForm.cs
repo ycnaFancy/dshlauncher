@@ -170,7 +170,7 @@ namespace DshLauncher
             tick.Interval = 2000;
             tick.Tick += (o, e) => { PollOnce(); };
             tick.Start();
-            Shown += (o, e) => { AppendLog("服务地址：" + RemoteQueue.BaseUrl); PollOnce(); };
+            Shown += (o, e) => { AppendLog("已连接排队服务"); PollOnce(); };
             FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } if (instance == this) instance = null; };
         }
 
