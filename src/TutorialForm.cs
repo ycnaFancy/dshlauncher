@@ -853,8 +853,9 @@ namespace DshLauncher
             if (starTimer == null)
             {
                 starTimer = new System.Windows.Forms.Timer();
-                // 有本机 token 走已认证接口（5000/小时），5 秒轮询；没有 token 只能走未认证公开接口（60/小时），放慢到 20 秒，避免把限额烧光。
-                starTimer.Interval = string.IsNullOrEmpty(GitHub.DetectLocalToken()) ? 30000 : 5000;
+                // 有本机 token 走已认证接口（5000/小时），5 秒轮询；没有 token 只能走未认证公开接口（60/小时、出口 IP 共享），
+                // 放慢到 90 秒并在限流后停表，避免把配额烧光。
+                starTimer.Interval = string.IsNullOrEmpty(GitHub.DetectLocalToken()) ? 90000 : 5000;
                 starTimer.Tick += (o, e) => CheckStarTick();
             }
             starTimer.Start();
@@ -879,7 +880,7 @@ namespace DshLauncher
                     if (lblGateStatus != null)
                     {
                         lblGateStatus.ForeColor = Ui.Red;
-                        lblGateStatus.Text = "GitHub 接口限流（未认证 60 次/小时）。稍等几分钟再点「我点过 Star 了，检查」，或在本机 git 登录 GitHub 后检测更快。";
+                        lblGateStatus.Text = detail + "。等恢复后再点「我点过 Star 了，检查」；在本机 git 登录 GitHub 后检测更快（5000 次/小时）。";
                     }
                     return;
                 }
