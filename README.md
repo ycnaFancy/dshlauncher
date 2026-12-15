@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.0
+# DSH启动器 v5.9.2
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -289,7 +289,9 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.0（当前）：用户端 exe 移除群主端管理入口与 ADMIN_TOKEN（改用不含 token 的 src/BuildConfig.public.cs；群主端用 ADMIN_BUILD=1 另编，才显示「群主端管理」）；排队窗主标题显示「排队中 · 你排在第 N 位」；倒计时改用服务端 remainingMs 校准，关窗重开后不再把 5 分钟重新攒满。
+- v5.9.2（当前）：GitHub Star 解锁改为直接跳转网页——点视频未 Star 时直接打开仓库页并复制链接备用，教程窗每 5 秒轮询检测 Star，确认后自动播放本步视频；移除 StarGateForm 弹窗；移除 GetCmd 的 wmic 回退，只保留 .NET Management CIM 查询；
+- v5.9.1：GitHub 登录改用「复制链接 + 手动输入用户名」的 StarGateForm 检测公开 Star 列表，修复无 token 时无法检测 Star；版本号同步至 5.9.1。
+- v5.9.0：用户端 exe 移除群主端管理入口与 ADMIN_TOKEN（改用不含 token 的 src/BuildConfig.public.cs；群主端用 ADMIN_BUILD=1 另编，才显示「群主端管理」）；排队窗主标题显示「排队中 · 你排在第 N 位」；倒计时改用服务端 remainingMs 校准，关窗重开后不再把 5 分钟重新攒满。
 - v5.8.2：排队窗与管理窗不再显示排队服务地址（界面与日志均去掉），改为「正在连接排队服务…」/「已连接排队服务」。
 - v5.8.1：群主端管理从打开浏览器改为 exe 内嵌管理窗（AdminForm：每 2 秒轮询 /api/admin/queue，确认接入/完成并叫下一位/跳过/暂停与恢复叫号/置顶选中/生成插队码并自动复制/查看等待队列与插队码；用本机构建内嵌 ADMIN_TOKEN 或 launcher.ini 的 queue_admin_token 鉴权）。
 - v5.8.0：主界面新增「破甲教程」（6 步安装/适配教程，内嵌 dsh-purge-1.1.71.zip，一键导出并复制带真实路径的提示词；外置视频 videos/<步骤id>.mp4 需 GitHub 登录并 Star 仓库解锁，优先复用本机 git credential 登录态）与「远程排队」（免费匿名排队，可填付费插队码；排到后托盘提醒，5 分钟内点「立即响应」；客户端响应后进入 responded，管理员在管理页点「确认接入（二次响应）」才转 serving；管理员可在服务端统一开关叫号，休息时关闭后不叫下一位；管理页 /admin 支持生成/作废插队码、置顶票据、调整队列容量 MAX_QUEUE），主界面和排队窗新增「群主端管理」入口（用本机构建内嵌的 ADMIN_TOKEN 直接打开管理页，token 通过 URL hash 传入后即清除）。
