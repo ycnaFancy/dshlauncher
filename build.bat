@@ -48,7 +48,7 @@ if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
   /r:System.Web.Extensions.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs %CFG%
+  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\AdminForm.cs %CFG%
 if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe

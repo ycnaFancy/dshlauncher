@@ -123,14 +123,39 @@ namespace DshLauncher
             return PostJson("/api/leave", body, 8000, out status, out error);
         }
 
-        // 群主端管理地址：ADMIN_TOKEN 来自 launcher.ini 的 queue_admin_token（可选）或本机构建 BuildConfig.AdminToken
+        // 群主端管理窗（不打开网页）：内嵌管理界面，走 /api/admin/*
         public static void OpenAdmin()
         {
-            string tk = Ini.Get("queue_admin_token", "");
-            if (string.IsNullOrEmpty(tk)) tk = BuildConfig.AdminToken;
-            string url = BaseUrl.TrimEnd('/') + "/admin";
-            if (!string.IsNullOrEmpty(tk)) url += "#token=" + Uri.EscapeDataString(tk);
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            AdminForm.ShowSingleton();
+        }
+
+        // 管理员 token：launcher.ini 的 queue_admin_token 可选，否则用本机构建内嵌的 BuildConfig.AdminToken
+        public static string AdminToken
+        {
+            get
+            {
+                string tk = Ini.Get("queue_admin_token", "");
+                if (string.IsNullOrEmpty(tk)) tk = BuildConfig.AdminToken;
+                return tk ?? "";
+            }
+        }
+
+        // 调管理员端点：自动带 Authorization: Bearer <AdminToken>
+        public static Dictionary<string, object> Admin(string method, string path, string json, out string error)
+        {
+            error = "";
+            int status = 0;
+            try
+            {
+                Dictionary<string, string> h = new Dictionary<string, string>();
+                h["Authorization"] = "Bearer " + AdminToken;
+                string resp = Net.Request(method, BaseUrl + path, method == "POST" ? "application/json" : null, json, h, 10000, out status);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
+                if (status == 401) error = "管理 token 无效（HTTP 401）";
+                return o;
+            }
+            catch (Exception ex) { error = ex.Message; return null; }
         }
 
         // C# 字符串 → JSON 字符串字面量（含引号）
