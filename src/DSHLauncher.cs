@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.1.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.2.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.1";
+        public const string Ver = "v5.9.2";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -948,23 +948,7 @@ namespace DshLauncher
                 }
             }
             catch { }
-            try
-            {
-                var psi = new ProcessStartInfo("wmic", "process where ProcessId=" + pid + " get CommandLine /value");
-                psi.UseShellExecute = false;
-                psi.RedirectStandardOutput = true;
-                psi.CreateNoWindow = true;
-                using (var pr = Process.Start(psi))
-                {
-                    if (pr == null) return null;
-                    string outp = pr.StandardOutput.ReadToEnd();
-                    pr.WaitForExit(4000);
-                    int k = outp.IndexOf("CommandLine=", StringComparison.OrdinalIgnoreCase);
-                    if (k < 0) return null;
-                    return outp.Substring(k + 12).Trim();
-                }
-            }
-            catch { return null; }
+            return null;
         }
 
         public static int FindGuardPid(int exclude)
