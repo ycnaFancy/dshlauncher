@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.5
+# DSH启动器 v5.9.6
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -289,7 +289,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.5（当前）：放弃视频教程，教程内容改为 GitHub Star 解锁——未 Star 时显示解锁门（打开 GitHub 点 Star / 我点过 Star 了，检查 / 无本机凭据可填 GitHub 用户名按公开 Star 列表校验），每 5 秒自动检测；已 Star 直接显示全部 6 步教程与安装包导出。移除教程窗视频按钮与视频提示；
+- v5.9.6（当前）：教程第 1 步注意事项新增「安装完成后，看到 DSH 右下角出现 dsh-purge 按钮，即可重启 DSH（完全退出再打开）」；
+- v5.9.5：放弃视频教程，教程内容改为 GitHub Star 解锁——未 Star 时显示解锁门（打开 GitHub 点 Star / 我点过 Star 了，检查 / 无本机凭据可填 GitHub 用户名按公开 Star 列表校验），每 5 秒自动检测；已 Star 直接显示全部 6 步教程与安装包导出。移除教程窗视频按钮与视频提示；
 - v5.9.4：界面重设计——主窗/教程窗/排队窗/欢迎窗/管理窗统一视觉语言（白底、发丝分隔线、单一蓝色主按钮、等宽序号与 eyebrow），并修复 125% 缩放下 DPI 缩放失效导致的文字截断；子窗口统一使用当前皮肤图标；
 - v5.9.3：Star 解锁检测直接读 Windows 凭据管理器（CredReadW）取本机 git GitHub 凭证，不再调用 git credential fill，启动器不再触发 Git Credential Manager 的 CredentialHelperSelector 弹窗；
 - v5.9.2：GitHub Star 解锁改为直接跳转网页——点视频未 Star 时直接打开仓库页并复制链接备用，教程窗每 5 秒轮询检测 Star，确认后自动播放本步视频；移除 StarGateForm 弹窗；移除 GetCmd 的 wmic 回退，只保留 .NET Management CIM 查询；
