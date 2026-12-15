@@ -519,7 +519,7 @@ namespace DshLauncher
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
                         AppendLog("已响应，已通过 QQ 通知群主，等待群主复核确认接入");
-                        lblHint.Text = "已响应！已通知群主复核，确认后远程师傅马上接入。";
+                        lblHint.Text = "已响应！请 QQ 私信群主，并提供截图验证；群主确认后远程师傅马上接入。";
                         lblHint.ForeColor = Ui.Green;
                     }
                     else
@@ -621,7 +621,7 @@ namespace DshLauncher
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
-                    st == "responded" ? "群主会收到 QQ 通知并复核；请在 " + rem + " 秒内保持在线。" :
+                    st == "responded" ? "请 QQ 私信群主，并提供截图验证；请在 " + rem + " 秒内保持在线。" :
                     "5 分钟内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;
