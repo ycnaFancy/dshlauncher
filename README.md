@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.2
+# DSH启动器 v5.9.3
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -289,7 +289,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.2（当前）：GitHub Star 解锁改为直接跳转网页——点视频未 Star 时直接打开仓库页并复制链接备用，教程窗每 5 秒轮询检测 Star，确认后自动播放本步视频；移除 StarGateForm 弹窗；移除 GetCmd 的 wmic 回退，只保留 .NET Management CIM 查询；
+- v5.9.3（当前）：Star 解锁检测直接读 Windows 凭据管理器（CredReadW）取本机 git GitHub 凭证，不再调用 git credential fill，启动器不再触发 Git Credential Manager 的 CredentialHelperSelector 弹窗；
+- v5.9.2：GitHub Star 解锁改为直接跳转网页——点视频未 Star 时直接打开仓库页并复制链接备用，教程窗每 5 秒轮询检测 Star，确认后自动播放本步视频；移除 StarGateForm 弹窗；移除 GetCmd 的 wmic 回退，只保留 .NET Management CIM 查询；
 - v5.9.1：GitHub 登录改用「复制链接 + 手动输入用户名」的 StarGateForm 检测公开 Star 列表，修复无 token 时无法检测 Star；版本号同步至 5.9.1。
 - v5.9.0：用户端 exe 移除群主端管理入口与 ADMIN_TOKEN（改用不含 token 的 src/BuildConfig.public.cs；群主端用 ADMIN_BUILD=1 另编，才显示「群主端管理」）；排队窗主标题显示「排队中 · 你排在第 N 位」；倒计时改用服务端 remainingMs 校准，关窗重开后不再把 5 分钟重新攒满。
 - v5.8.2：排队窗与管理窗不再显示排队服务地址（界面与日志均去掉），改为「正在连接排队服务…」/「已连接排队服务」。
