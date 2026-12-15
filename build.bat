@@ -5,8 +5,9 @@ rem        build.bat clawd    -> exe icon = clawd (orange critter)
 setlocal enabledelayedexpansion
 set ICON=deepy
 if /i "%~1"=="clawd" set ICON=clawd
-rem 不收费了：单一版本（教程 + Star 解锁视频 + 免费远程排队）
+rem 两种构建：默认用户端（公开）——不含 ADMIN_TOKEN；ADMIN_BUILD=1 群主端——内嵌 token 并显示「群主端管理」
 if not defined OUT set OUT=dshlauncher.exe
+rem ADMIN_BUILD 由下面的 /define:ADMIN_BUILD 传入（默认不定义 = 用户端）
 set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 if not exist "%CSC%" (echo [x] csc.exe not found: %CSC% & exit /b 1)
 if not exist mascot\m.deepy.ico (echo [x] missing mascot dir & exit /b 1)
@@ -36,19 +37,26 @@ set CFG=!GEN!
 echo [i] update base from env: !DSH_UPDATE_BASE!
 goto cfged
 :trylocal
-if exist src\BuildConfig.local.cs (set CFG=src\BuildConfig.local.cs& echo [i] update base from src\BuildConfig.local.cs& goto cfged)
-echo [i] DSH_UPDATE_BASE not set and no BuildConfig.local.cs, update check disabled in this build
+rem 群主端构建（ADMIN_BUILD=1）才用含 token 的 local 配置；用户端用不含 token 的 public 配置
+if "%ADMIN_BUILD%"=="1" if exist src\BuildConfig.local.cs (set CFG=src\BuildConfig.local.cs& echo [i] ADMIN_BUILD=1: config from src\BuildConfig.local.cs& goto cfged)
+if exist src\BuildConfig.public.cs (set CFG=src\BuildConfig.public.cs& echo [i] config from src\BuildConfig.public.cs - public no admin token& goto cfged)
+if exist src\BuildConfig.local.cs (set CFG=src\BuildConfig.local.cs& echo [i] config from src\BuildConfig.local.cs& goto cfged)
+echo [i] DSH_UPDATE_BASE not set and no config, update check disabled in this build
 :cfged
 
 taskkill /f /im "%OUT%" >nul 2>&1
 if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
-%CSC% /nologo /target:winexe /optimize+ /out:"%OUT%" ^
+set DEF=
+set ADMIN_SRC=
+if "%ADMIN_BUILD%"=="1" set DEF=/define:ADMIN_BUILD
+if "%ADMIN_BUILD%"=="1" set ADMIN_SRC=src\AdminForm.cs
+%CSC% /nologo /target:winexe /optimize+ !DEF! /out:"%OUT%" ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^
   /r:System.Core.dll /r:System.Management.dll /r:System.Numerics.dll ^
   /r:System.Web.Extensions.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\AdminForm.cs %CFG%
+  src\DSHLauncher.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs %ADMIN_SRC% %CFG%
 if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe

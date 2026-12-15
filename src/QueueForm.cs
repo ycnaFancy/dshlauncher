@@ -123,6 +123,7 @@ namespace DshLauncher
             return PostJson("/api/leave", body, 8000, out status, out error);
         }
 
+#if ADMIN_BUILD
         // 群主端管理窗（不打开网页）：内嵌管理界面，走 /api/admin/*
         public static void OpenAdmin()
         {
@@ -157,6 +158,7 @@ namespace DshLauncher
             }
             catch (Exception ex) { error = ex.Message; return null; }
         }
+#endif
 
         // C# 字符串 → JSON 字符串字面量（含引号）
         public static string Quote(string s)
@@ -296,7 +298,7 @@ namespace DshLauncher
 
             lblCodeHint = new Label();
             lblCodeHint.AutoSize = true;
-            lblCodeHint.Text = "插队码（付费用户填，可选）";
+            lblCodeHint.Text = "插队码（群主发放，可选）";
             lblCodeHint.ForeColor = Ui.Sub;
             lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
             lblCodeHint.Location = new Point(P(160), P(160));
@@ -349,10 +351,14 @@ namespace DshLauncher
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
-            // 群主端管理入口：用本机构建里带的 ADMIN_TOKEN 直接打开 /admin（#token 只在本机浏览器里用，不会发给服务器）
-            Button btnAdmin = MakeBtn("群主端管理", P(310), P(412), P(110));
-            btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(); };
-            Controls.Add(btnAdmin);
+#if ADMIN_BUILD
+            if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
+            {
+                Button btnAdmin = MakeBtn("群主端管理", P(310), P(412), P(110));
+                btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(); };
+                Controls.Add(btnAdmin);
+            }
+#endif
 
             ticket = RemoteQueue.GetTicket();
             tick = new System.Windows.Forms.Timer();
@@ -568,16 +574,26 @@ namespace DshLauncher
             if (st == "offered" || st == "serving" || (found && pos == 0))
             {
                 DateTime now = DateTime.Now;
+                // 倒计时以服务端 remainingMs 为准：关窗重开、轮询刷新都不会把 5 分钟重新攒满
+                long remMs = -1;
+                if (o.ContainsKey("current") && o["current"] != null)
+                {
+                    Dictionary<string, object> cur = o["current"] as Dictionary<string, object>;
+                    if (cur != null && cur.ContainsKey("remainingMs") && cur["remainingMs"] != null)
+                    { try { remMs = Convert.ToInt64(cur["remainingMs"]); } catch { remMs = -1; } }
+                }
                 if (st == "offered" && lastState != "offered")
                 {
-                    deadline = now.AddSeconds(turn);
-                    AppendLog("排到了！请在 5 分钟内点「立即响应」");
+                    deadline = remMs >= 0 ? now.AddMilliseconds(remMs) : now.AddSeconds(turn);
+                    AppendLog("排到了！请在 " + Math.Max(1, (int)(remMs / 1000)) + " 秒内点「立即响应」");
                 }
                 if (st == "responded" && lastState != "responded")
                 {
-                    deadline = now.AddSeconds(turn);
+                    deadline = remMs >= 0 ? now.AddMilliseconds(remMs) : now.AddSeconds(turn);
                     AppendLog("已响应，等待群主确认接入");
                 }
+                // 每次轮询都用服务端剩余时间校准，避免关窗重开/时钟漂移
+                if ((st == "offered" || st == "responded") && remMs >= 0) deadline = now.AddMilliseconds(remMs);
                 int rem = Math.Max(0, (int)(deadline - now).TotalSeconds);
                 if (st == "serving") { lblBig.Text = "已确认 · 等待远程接入"; lblBig.ForeColor = Ui.Green; }
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
@@ -596,9 +612,9 @@ namespace DshLauncher
                 }
                 return;
             }
-            lblBig.Text = "排队中 · 前面还有 " + ahead + " 人" + (prio ? "（插队）" : "");
+            lblBig.Text = "排队中 · 你排在第 " + pos + " 位" + (prio ? "（插队优先）" : "");
             lblBig.ForeColor = prio ? Color.FromArgb(0x7B, 0x3F, 0xE4) : Ui.Blue;
-            string waitTxt = "当前位置第 " + pos + " 位 · 等待队列 " + waitN + " 人";
+            string waitTxt = "前面还有 " + ahead + " 人 · 等待队列共 " + waitN + " 人";
             if (!notifyOn) waitTxt += " · 师傅休息中，恢复后才叫号";
             else waitTxt += " · 排到后会提醒。";
             lblPos.Text = waitTxt;
