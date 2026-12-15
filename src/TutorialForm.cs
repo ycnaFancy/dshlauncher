@@ -151,11 +151,9 @@ namespace DshLauncher
         }
     }
 
-    // 全部内容免费：6 步文本教程 + 内嵌安装包导出 + 视频讲解（需 GitHub 登录并 Star 解锁）。
-    // 视频外置在 <exe目录>\videos\<步骤id>.mp4，不进 EXE。
+    // 6 步文本教程 + 内嵌安装包导出。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
     internal sealed class TutorialForm : Form
     {
-        // 视频讲解不再收费：需要 GitHub 登录并给项目点 Star，且 Star 状态每次实时校验。
         static bool StarUnlocked(out string login)
         {
             login = GitHub.Login;
@@ -191,18 +189,20 @@ namespace DshLauncher
         Label lblPromptHead;
         TextBox txtPrompt;
         Button btnCopyPrompt;
-        Button btnPlayVideo;
-        Button btnCopyRepo;
         Label lblExpected;
         Label lblNotes;
-        Label lblVideo;
         Label lblPackHead;
         Button btnExport;
         Button btnCopyAt;
         Button btnOpenFolder;
         Label lblStatus;
         System.Windows.Forms.Timer starTimer;
-        string pendingVideoId = "";
+        bool unlocked;
+        FramePanel card;
+        FramePanel gate;
+        TextBox txtGhUser;
+        Label lblGateStatus;
+        readonly List<Panel> navItems = new List<Panel>();
 
         public TutorialForm()
         {
@@ -223,7 +223,9 @@ namespace DshLauncher
             UiKit.ApplyIcon(this, UiKit.Skin());
 
             BuildUi();
+            BuildGate();
             SelectStep(0);
+            RefreshLock();
             FormClosed += (o, e) => { if (starTimer != null) { starTimer.Stop(); starTimer.Dispose(); } };
         }
 
@@ -249,7 +251,7 @@ namespace DshLauncher
             lblSub = new Label();
             lblSub.AutoSize = true;
             lblSub.Text = data.Pack.Subtitle + "   ·   教程 v" + data.Pack.TutorialVersion +
-                          "   ·   内核包 " + data.Pack.PackVersion + "   ·   免费 · Star 解锁视频";
+                          "   ·   内核包 " + data.Pack.PackVersion + "   ·   GitHub Star 解锁教程";
             lblSub.Font = new Font("Microsoft YaHei UI", 9f);
             lblSub.ForeColor = Ui.Sub;
             lblSub.Location = new Point(P(54), P(38));
@@ -312,6 +314,7 @@ namespace DshLauncher
                 };
 
                 Controls.Add(item);
+                navItems.Add(item);
                 navBadges.Add(num);
                 navMarks.Add(mark);
                 // 占位：把标题 Label 存进按钮列表以复用状态刷新
@@ -332,7 +335,7 @@ namespace DshLauncher
             };
 
             // 右侧内容卡片：白底 + 发丝线边框
-            FramePanel card = UiKit.Frame(this, sc, 240, 84, 660, 566, Ui.Page);
+            card = UiKit.Frame(this, sc, 240, 84, 660, 566, Ui.Page);
 
             lblEyebrow = new Label();
             lblEyebrow.AutoSize = true;
@@ -374,14 +377,6 @@ namespace DshLauncher
             btnCopyPrompt.Click += (o, e) => CopyPrompt();
             card.Controls.Add(btnCopyPrompt);
 
-            btnPlayVideo = UiKit.Ghost("▶ 播放本步视频", sc, 142, 234, 140, 28);
-            btnPlayVideo.Click += (o, e) => PlayVideo();
-            card.Controls.Add(btnPlayVideo);
-
-            btnCopyRepo = UiKit.Ghost("打开 GitHub 点 Star", sc, 292, 234, 156, 28);
-            btnCopyRepo.Click += (o, e) => OpenRepoAndWatch();
-            card.Controls.Add(btnCopyRepo);
-
             // 预期结果
             Label lblExpectedHead = new Label();
             lblExpectedHead.AutoSize = true;
@@ -416,33 +411,25 @@ namespace DshLauncher
             lblNotes.Size = new Size(P(620), P(76));
             card.Controls.Add(lblNotes);
 
-            lblVideo = new Label();
-            lblVideo.AutoSize = false;
-            lblVideo.Location = new Point(P(20), P(438));
-            lblVideo.Size = new Size(P(620), P(20));
-            lblVideo.ForeColor = Ui.Sub;
-            lblVideo.Font = new Font("Microsoft YaHei UI", 9f);
-            card.Controls.Add(lblVideo);
-
-            AddRule(card, 462);
+            AddRule(card, 448);
 
             lblPackHead = new Label();
             lblPackHead.AutoSize = true;
             lblPackHead.Text = "安装包";
             lblPackHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPackHead.ForeColor = Ui.Sub;
-            lblPackHead.Location = new Point(P(20), P(472));
+            lblPackHead.Location = new Point(P(20), P(460));
             card.Controls.Add(lblPackHead);
 
-            btnExport = UiKit.Ghost("导出安装包", sc, 20, 492, 110, 28);
+            btnExport = UiKit.Ghost("导出安装包", sc, 20, 480, 110, 28);
             btnExport.Click += (o, e) => ExportPack();
             card.Controls.Add(btnExport);
 
-            btnCopyAt = UiKit.Ghost("复制 @路径", sc, 140, 492, 106, 28);
+            btnCopyAt = UiKit.Ghost("复制 @路径", sc, 140, 480, 106, 28);
             btnCopyAt.Click += (o, e) => CopyAtPath();
             card.Controls.Add(btnCopyAt);
 
-            btnOpenFolder = UiKit.Ghost("打开所在目录", sc, 256, 492, 118, 28);
+            btnOpenFolder = UiKit.Ghost("打开所在目录", sc, 256, 480, 118, 28);
             btnOpenFolder.Click += (o, e) => OpenFolder();
             card.Controls.Add(btnOpenFolder);
 
@@ -537,12 +524,6 @@ namespace DshLauncher
             btnOpenFolder.Visible = isInstall;
             lblPackHead.Visible = isInstall;
             btnCopyPrompt.Visible = !string.IsNullOrEmpty(st.PromptRaw);
-
-            // 视频免费，但需 GitHub 登录并给项目点 Star（点击播放时实时校验）
-            btnPlayVideo.Visible = true;
-            btnPlayVideo.BringToFront();
-            btnPlayVideo.Text = "▶ 播放本步视频";
-            lblVideo.Text = "视频讲解（免费 · GitHub 登录并 Star 后解锁）：" + (st.VideoTitle ?? st.Title);
 
             RefreshStatus();
         }
@@ -732,15 +713,110 @@ namespace DshLauncher
             }
         }
 
-        // 打开 GitHub 仓库页让用户自己登录并点 Star；同时启动轮询，检测到 Star 后自动播放待播视频。
+        // ── Star 解锁门 ────────────────────────────────────────────────
+        // 教程内容（6 步文本 + 安装包导出）需 GitHub 登录并给仓库点 Star 后解锁，
+        // 每次打开窗口实时向 GitHub 校验（不读本地缓存标记）。
+
+        void BuildGate()
+        {
+            gate = UiKit.Frame(this, sc, 20, 84, 880, 566, Ui.Page);
+            gate.BorderColor = Ui.BlueSoft;
+
+            Label t = new Label();
+            t.AutoSize = false;
+            t.Text = "教程内容需要 GitHub Star 解锁";
+            t.Font = new Font("Microsoft YaHei UI", 17f, FontStyle.Bold);
+            t.ForeColor = Ui.Ink;
+            t.Location = new Point(P(32), P(52));
+            t.Size = new Size(P(816), P(40));
+            gate.Controls.Add(t);
+
+            Label s = new Label();
+            s.AutoSize = false;
+            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，点完回到这里会自动检测并解锁全部 6 步教程与安装包导出。";
+            s.Font = new Font("Microsoft YaHei UI", 10.5f);
+            s.ForeColor = Ui.Grey;
+            s.Location = new Point(P(32), P(100));
+            s.Size = new Size(P(816), P(56));
+            gate.Controls.Add(s);
+
+            Button btnOpen = UiKit.Primary("打开 GitHub 点 Star", sc, 32, 174, 220, 40);
+            btnOpen.Click += (o, e) => OpenRepoAndWatch();
+            gate.Controls.Add(btnOpen);
+
+            Button btnCheck = UiKit.Ghost("我点过 Star 了，检查", sc, 264, 174, 190, 40);
+            btnCheck.Click += (o, e) => CheckNow();
+            gate.Controls.Add(btnCheck);
+
+            lblGateStatus = new Label();
+            lblGateStatus.AutoSize = false;
+            lblGateStatus.Text = "点「打开 GitHub 点 Star」后，这里会显示检测状态。";
+            lblGateStatus.Font = new Font("Microsoft YaHei UI", 9.5f);
+            lblGateStatus.ForeColor = Ui.Sub;
+            lblGateStatus.Location = new Point(P(32), P(232));
+            lblGateStatus.Size = new Size(P(816), P(44));
+            gate.Controls.Add(lblGateStatus);
+
+            Panel rule = new Panel();
+            rule.Location = new Point(P(32), P(292));
+            rule.Size = new Size(P(816), 1);
+            rule.BackColor = Ui.Hair;
+            gate.Controls.Add(rule);
+
+            Label up = new Label();
+            up.AutoSize = false;
+            up.Text = "本机没有 GitHub 登录凭据时，可填 GitHub 用户名按公开 Star 列表校验：";
+            up.Font = new Font("Microsoft YaHei UI", 9f);
+            up.ForeColor = Ui.Sub;
+            up.Location = new Point(P(32), P(310));
+            up.Size = new Size(P(816), P(22));
+            gate.Controls.Add(up);
+
+            txtGhUser = UiKit.LineInput(gate, sc, 32, 340, 260, 34);
+            txtGhUser.Text = GitHub.Login ?? "";
+
+            Label tip = new Label();
+            tip.AutoSize = false;
+            tip.Text = "解锁状态每次打开本窗口都会实时向 GitHub 校验，取消 Star 后教程会重新上锁。";
+            tip.Font = new Font("Microsoft YaHei UI", 9f);
+            tip.ForeColor = Ui.Sub;
+            tip.Location = new Point(P(32), P(400));
+            tip.Size = new Size(P(816), P(22));
+            gate.Controls.Add(tip);
+        }
+
+        void RefreshLock()
+        {
+            string login;
+            bool ok = StarUnlocked(out login);
+            unlocked = ok;
+            if (ok)
+            {
+                if (starTimer != null) starTimer.Stop();
+                gate.Visible = false;
+                card.Visible = true;
+                foreach (Panel p in navItems) p.Visible = true;
+                if (!string.IsNullOrEmpty(login)) { try { Ini.Set(GitHub.KeyLogin, login); } catch { } }
+                lblStatus.ForeColor = Ui.Green;
+                lblStatus.Text = "已确认 Star，教程已解锁！" + (string.IsNullOrEmpty(login) ? "" : "（账号：" + login + "）");
+            }
+            else
+            {
+                gate.Visible = true;
+                card.Visible = false;
+                foreach (Panel p in navItems) p.Visible = false;
+                gate.BringToFront();
+            }
+        }
+
         void OpenRepoAndWatch()
         {
             string url = GitHub.RepoUrl(GitHub.Repo);
             try { System.Diagnostics.Process.Start(url); }
             catch { }
             try { Clipboard.SetText(url); } catch { }
-            lblStatus.ForeColor = Ui.Sub;
-            lblStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。在网页登录 GitHub 并点 Star，这里会自动检测。";
+            lblGateStatus.ForeColor = Ui.Sub;
+            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。登录 GitHub 并点 Star，这里会自动检测。";
             StartStarWatch();
         }
 
@@ -755,47 +831,28 @@ namespace DshLauncher
             starTimer.Start();
         }
 
+        void CheckNow()
+        {
+            string user = (txtGhUser.Text ?? "").Trim();
+            if (user.Length > 0) { try { Ini.Set(GitHub.KeyLogin, user); } catch { } }
+            CheckStarTick();
+        }
+
         void CheckStarTick()
         {
             string login;
-            if (!StarUnlocked(out login)) return;
-            if (starTimer != null) starTimer.Stop();
-            lblStatus.ForeColor = Ui.Green;
-            lblStatus.Text = "已确认 Star，视频已解锁！" + (string.IsNullOrEmpty(login) ? "" : "（账号：" + login + "）");
-            if (!string.IsNullOrEmpty(pendingVideoId))
-            {
-                string id = pendingVideoId;
-                pendingVideoId = "";
-                PlayVideoFile(id);
-            }
-        }
-
-        void PlayVideo()
-        {
-            TutorialStep st = data.Steps[selected];
-            string login;
             if (!StarUnlocked(out login))
             {
-                pendingVideoId = st.Id;
-                OpenRepoAndWatch();
+                if (lblGateStatus != null)
+                {
+                    lblGateStatus.ForeColor = Ui.Sub;
+                    lblGateStatus.Text = "尚未检测到 Star（或尚未登录 GitHub）。点完 Star 后稍等几秒会自动识别。";
+                }
                 return;
             }
-            PlayVideoFile(st.Id);
-        }
-
-        void PlayVideoFile(string id)
-        {
-            string baseDir = Cfg.ExeDir ?? AppDomain.CurrentDomain.BaseDirectory;
-            string cand = Path.Combine(Path.Combine(baseDir, "videos"), id + ".mp4");
-            if (!File.Exists(cand))
-            {
-                MessageBox.Show(this,
-                    "未找到视频文件：" + cand + Environment.NewLine + Environment.NewLine +
-                    "请把视频包解压到程序同目录的 videos 文件夹（文件名 = 步骤 id，例如 " + id + ".mp4）。",
-                    "破甲教程", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            try { System.Diagnostics.Process.Start(cand); } catch { }
+            lblGateStatus.ForeColor = Ui.Green;
+            lblGateStatus.Text = "已确认 Star，正在解锁教程…";
+            RefreshLock();
         }
     }
 }
