@@ -194,7 +194,10 @@ namespace DshLauncher
         Button btnOpenFolder;
         Button btnCopyAt;
         Button btnPlayVideo;
+        Button btnCopyRepo;
         Label lblVideo;
+        System.Windows.Forms.Timer starTimer;
+        string pendingVideoId = "";
         Label lblStatus;
 
         public TutorialForm()
@@ -216,6 +219,7 @@ namespace DshLauncher
 
             BuildUi();
             SelectStep(0);
+            FormClosed += (o, e) => { if (starTimer != null) { starTimer.Stop(); starTimer.Dispose(); } };
         }
 
         void BuildUi()
@@ -315,6 +319,9 @@ namespace DshLauncher
 
             btnPlayVideo = MakeAction(card, "▶ 播放本步视频", 136, 264, 150);
             btnPlayVideo.Click += (o, e) => PlayVideo();
+
+            btnCopyRepo = MakeAction(card, "打开 GitHub 点 Star", 292, 264, 160);
+            btnCopyRepo.Click += (o, e) => OpenRepoAndWatch();
 
             lblVideo = new Label();
             lblVideo.AutoSize = false;
@@ -622,23 +629,59 @@ namespace DshLauncher
             }
         }
 
+        // 打开 GitHub 仓库页让用户自己登录并点 Star；同时启动轮询，检测到 Star 后自动播放待播视频。
+        void OpenRepoAndWatch()
+        {
+            string url = GitHub.RepoUrl(GitHub.Repo);
+            try { System.Diagnostics.Process.Start(url); }
+            catch { }
+            try { Clipboard.SetText(url); } catch { }
+            lblStatus.ForeColor = Ui.Sub;
+            lblStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。在网页登录 GitHub 并点 Star，这里会自动检测。";
+            StartStarWatch();
+        }
+
+        void StartStarWatch()
+        {
+            if (starTimer == null)
+            {
+                starTimer = new System.Windows.Forms.Timer();
+                starTimer.Interval = 5000;
+                starTimer.Tick += (o, e) => CheckStarTick();
+            }
+            starTimer.Start();
+        }
+
+        void CheckStarTick()
+        {
+            string login;
+            if (!StarUnlocked(out login)) return;
+            if (starTimer != null) starTimer.Stop();
+            lblStatus.ForeColor = Ui.Green;
+            lblStatus.Text = "已确认 Star，视频已解锁！" + (string.IsNullOrEmpty(login) ? "" : "（账号：" + login + "）");
+            if (!string.IsNullOrEmpty(pendingVideoId))
+            {
+                string id = pendingVideoId;
+                pendingVideoId = "";
+                PlayVideoFile(id);
+            }
+        }
+
         void PlayVideo()
         {
             TutorialStep st = data.Steps[selected];
             string login;
             if (!StarUnlocked(out login))
             {
-                using (StarGateForm gate = new StarGateForm())
-                {
-                    if (gate.ShowDialog(this) != DialogResult.OK)
-                    {
-                        lblStatus.ForeColor = Ui.Sub;
-                        lblStatus.Text = "视频未解锁：登录 GitHub 并给项目点 Star 后即可免费观看。";
-                        return;
-                    }
-                }
+                pendingVideoId = st.Id;
+                OpenRepoAndWatch();
+                return;
             }
-            string id = st.Id;
+            PlayVideoFile(st.Id);
+        }
+
+        void PlayVideoFile(string id)
+        {
             string baseDir = Cfg.ExeDir ?? AppDomain.CurrentDomain.BaseDirectory;
             string cand = Path.Combine(Path.Combine(baseDir, "videos"), id + ".mp4");
             if (!File.Exists(cand))
