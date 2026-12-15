@@ -1,0 +1,649 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace DshLauncher
+{
+    // 免费远程操作排队：匿名客户端（无需登录；clientId 存在 launcher.ini）。
+    // 协议见 queue-server/server.js。服务地址：launcher.ini 的 queue_url 优先，其次 BuildConfig.QueueBase。
+    internal static class RemoteQueue
+    {
+        public static string BaseUrl
+        {
+            get
+            {
+                string u = Ini.Get("queue_url", "");
+                if (string.IsNullOrEmpty(u)) u = BuildConfig.QueueBase;
+                return (u ?? "").TrimEnd('/');
+            }
+        }
+
+        public static string ClientId
+        {
+            get
+            {
+                string id = Ini.Get("queue_client_id", "");
+                if (string.IsNullOrEmpty(id))
+                {
+                    id = Guid.NewGuid().ToString("N");
+                    Ini.Set("queue_client_id", id);
+                }
+                return id;
+            }
+        }
+
+        public static string GetTicket() { return Ini.Get("queue_ticket", ""); }
+        public static void SetTicket(string t) { Ini.Set("queue_ticket", t); }
+        public static bool NotifiedThisTurn { get { return Ini.Get("queue_notified", "") == "1"; } }
+        public static void SetNotified(bool v) { Ini.Set("queue_notified", v ? "1" : "0"); }
+
+        // 排队提醒由服务端管理员统一开关（state.notify），客户端不提供个人提醒开关。
+
+        public static Dictionary<string, object> PostJson(string path, string json, int timeoutMs, out int status, out string error)
+        {
+            error = "";
+            status = 0;
+            try
+            {
+                string resp = Net.Request("POST", BaseUrl + path, "application/json", json ?? "{}", null, timeoutMs, out status);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
+                return o;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        public static Dictionary<string, object> GetJson(string path, int timeoutMs, out int status, out string error)
+        {
+            error = "";
+            status = 0;
+            try
+            {
+                string resp = Net.Request("GET", BaseUrl + path, null, null, null, timeoutMs, out status);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
+                return o;
+            }
+            catch (Exception ex) { error = ex.Message; return null; }
+        }
+
+        public static string Str(Dictionary<string, object> o, string key, string def)
+        {
+            if (o == null || !o.ContainsKey(key) || o[key] == null) return def;
+            return Convert.ToString(o[key]);
+        }
+
+        public static int Int(Dictionary<string, object> o, string key, int def)
+        {
+            if (o == null || !o.ContainsKey(key) || o[key] == null) return def;
+            try { return Convert.ToInt32(o[key]); } catch { return def; }
+        }
+
+        public static Dictionary<string, object> Join(string name, string priorityCode, out string error)
+        {
+            int status;
+            string body = "{\"clientId\":" + Quote(ClientId) + ",\"name\":" + Quote(name ?? "") +
+                ",\"priorityCode\":" + Quote(priorityCode ?? "") + "}";
+            Dictionary<string, object> o = PostJson("/api/join", body, 10000, out status, out error);
+            if (o == null) return null;
+            string ticket = Str(o, "ticket", "");
+            if (!string.IsNullOrEmpty(ticket)) { SetTicket(ticket); SetNotified(false); }
+            return o;
+        }
+
+        public static Dictionary<string, object> Status(string ticket, out string error)
+        {
+            int status;
+            return GetJson("/api/status?ticket=" + Uri.EscapeDataString(ticket ?? ""), 8000, out status, out error);
+        }
+
+        public static Dictionary<string, object> Respond(string ticket, out string error)
+        {
+            int status;
+            string body = "{\"ticket\":" + Quote(ticket ?? "") + "}";
+            return PostJson("/api/respond", body, 8000, out status, out error);
+        }
+
+        public static Dictionary<string, object> Leave(string ticket, out string error)
+        {
+            int status;
+            string body = "{\"ticket\":" + Quote(ticket ?? "") + "}";
+            return PostJson("/api/leave", body, 8000, out status, out error);
+        }
+
+        // 群主端管理地址：ADMIN_TOKEN 来自 launcher.ini 的 queue_admin_token（可选）或本机构建 BuildConfig.AdminToken
+        public static void OpenAdmin()
+        {
+            string tk = Ini.Get("queue_admin_token", "");
+            if (string.IsNullOrEmpty(tk)) tk = BuildConfig.AdminToken;
+            string url = BaseUrl.TrimEnd('/') + "/admin";
+            if (!string.IsNullOrEmpty(tk)) url += "#token=" + Uri.EscapeDataString(tk);
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+
+        // C# 字符串 → JSON 字符串字面量（含引号）
+        public static string Quote(string s)
+        {
+            if (s == null) s = "";
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+    }
+
+    // 排队对话框：无需登录即可排队；支持付费插队码（优先于普通票）；
+    // 排到后弹出提醒（置顶），5 分钟内不响应自动跳过。提醒开关由服务端管理员统一控制。
+    internal sealed class QueueForm : Form
+    {
+        static QueueForm instance;
+        static readonly object Gate = new object();
+
+        readonly float sc;
+        int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
+
+        Label lblBig;
+        Label lblPos;
+        Label lblHint;
+        Label lblCodeHint;
+        TextBox txtName;
+        TextBox txtCode;
+        Button btnJoin;
+        Button btnLeave;
+        Button btnRespond;
+        Button btnClose;
+        TextBox txtLog;
+        System.Windows.Forms.Timer tick;
+        string ticket;
+        string lastState = "";
+        DateTime deadline = DateTime.MinValue;
+        bool polling;
+        bool priorityTicket;
+
+        public static QueueForm Current { get { return instance; } }
+
+        public static void ShowSingleton(IWin32Window owner)
+        {
+            lock (Gate)
+            {
+                if (instance != null && !instance.IsDisposed)
+                {
+                    instance.WindowState = FormWindowState.Normal;
+                    instance.Activate();
+                    return;
+                }
+                instance = new QueueForm();
+            }
+            instance.Show(owner);
+        }
+
+        public QueueForm()
+        {
+            using (var g = CreateGraphics()) sc = g.DpiX / 96f;
+            if (sc <= 0f) sc = 1f;
+
+            Text = "远程操作 · 排队";
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(P(540), P(486));
+            BackColor = Ui.Page;
+            Font = new Font("Microsoft YaHei UI", 10f);
+            TopMost = true;
+
+            Label head = new Label();
+            head.AutoSize = true;
+            head.Text = "远程操作服务 · 排队";
+            head.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
+            head.ForeColor = Ui.Ink;
+            head.Location = new Point(P(20), P(14));
+            Controls.Add(head);
+
+            Label sub = new Label();
+            sub.AutoSize = false;
+            sub.Size = new Size(P(500), P(34));
+            sub.Location = new Point(P(20), P(46));
+            sub.ForeColor = Ui.Sub;
+            sub.Font = new Font("Microsoft YaHei UI", 9f);
+            sub.Text = "免费排队（无需登录）；付费用户可填插队码优先。排到后会提醒你（管理员休息时暂停叫号），5 分钟内不响应自动跳过。";
+            Controls.Add(sub);
+
+            lblBig = new Label();
+            lblBig.AutoSize = false;
+            lblBig.Size = new Size(P(500), P(44));
+            lblBig.Location = new Point(P(20), P(84));
+            lblBig.Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold);
+            lblBig.ForeColor = Ui.Blue;
+            lblBig.Text = "未在排队";
+            Controls.Add(lblBig);
+
+            lblPos = new Label();
+            lblPos.AutoSize = false;
+            lblPos.Size = new Size(P(500), P(24));
+            lblPos.Location = new Point(P(20), P(130));
+            lblPos.Font = new Font("Microsoft YaHei UI", 10f);
+            lblPos.ForeColor = Ui.Grey;
+            lblPos.Text = "服务地址：" + RemoteQueue.BaseUrl;
+            Controls.Add(lblPos);
+
+            Label nameHead = new Label();
+            nameHead.AutoSize = true;
+            nameHead.Text = "昵称（可选）";
+            nameHead.ForeColor = Ui.Sub;
+            nameHead.Font = new Font("Microsoft YaHei UI", 9f);
+            nameHead.Location = new Point(P(20), P(160));
+            Controls.Add(nameHead);
+
+            txtName = new TextBox();
+            txtName.Location = new Point(P(20), P(182));
+            txtName.Size = new Size(P(130), P(24));
+            txtName.Font = new Font("Microsoft YaHei UI", 10f);
+            txtName.Text = Ini.Get("queue_name", "");
+            Controls.Add(txtName);
+
+            lblCodeHint = new Label();
+            lblCodeHint.AutoSize = true;
+            lblCodeHint.Text = "插队码（付费用户填，可选）";
+            lblCodeHint.ForeColor = Ui.Sub;
+            lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
+            lblCodeHint.Location = new Point(P(160), P(160));
+            Controls.Add(lblCodeHint);
+
+            txtCode = new TextBox();
+            txtCode.Location = new Point(P(160), P(182));
+            txtCode.Size = new Size(P(140), P(24));
+            txtCode.Font = new Font("Microsoft YaHei UI", 10f);
+            txtCode.CharacterCasing = CharacterCasing.Upper;
+            Controls.Add(txtCode);
+
+            btnJoin = MakeBtn("加入排队", P(312), P(180), P(190));
+            btnJoin.Click += (o, e) => DoJoin();
+            Controls.Add(btnJoin);
+
+            btnRespond = MakeBtn("立即响应（排到了）", P(20), P(218), P(170));
+            btnRespond.Enabled = false;
+            btnRespond.Click += (o, e) => DoRespond();
+            Controls.Add(btnRespond);
+
+            btnLeave = MakeBtn("取消排队", P(200), P(218), P(120));
+            btnLeave.Enabled = false;
+            btnLeave.Click += (o, e) => DoLeave();
+            Controls.Add(btnLeave);
+
+            lblHint = new Label();
+            lblHint.AutoSize = false;
+            lblHint.Size = new Size(P(500), P(22));
+            lblHint.Location = new Point(P(20), P(254));
+            lblHint.ForeColor = Ui.Red;
+            lblHint.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            lblHint.Text = "";
+            Controls.Add(lblHint);
+
+            txtLog = new TextBox();
+            txtLog.Multiline = true;
+            txtLog.ReadOnly = true;
+            txtLog.ScrollBars = ScrollBars.Vertical;
+            txtLog.WordWrap = true;
+            txtLog.BorderStyle = BorderStyle.FixedSingle;
+            txtLog.BackColor = Ui.LogBg;
+            txtLog.ForeColor = Ui.Ink;
+            txtLog.Font = new Font("Consolas", 9f);
+            txtLog.Location = new Point(P(20), P(282));
+            txtLog.Size = new Size(P(500), P(118));
+            Controls.Add(txtLog);
+
+            btnClose = MakeBtn("关闭", P(430), P(412), P(90));
+            btnClose.Click += (o, e) => { Close(); };
+            Controls.Add(btnClose);
+
+            // 群主端管理入口：用本机构建里带的 ADMIN_TOKEN 直接打开 /admin（#token 只在本机浏览器里用，不会发给服务器）
+            Button btnAdmin = MakeBtn("群主端管理", P(310), P(412), P(110));
+            btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(); };
+            Controls.Add(btnAdmin);
+
+            ticket = RemoteQueue.GetTicket();
+            tick = new System.Windows.Forms.Timer();
+            tick.Interval = 3000;
+            tick.Tick += (o, e) => PollTick();
+            tick.Start();
+            Shown += (o, e) =>
+            {
+                AppendLog("排队服务：" + RemoteQueue.BaseUrl);
+                if (!string.IsNullOrEmpty(ticket)) { AppendLog("已恢复上次的排队票据：" + ticket); }
+                PollTick();
+            };
+            FormClosed += (o, e) =>
+            {
+                if (tick != null) { tick.Stop(); tick.Dispose(); }
+                lock (Gate) { if (instance == this) instance = null; }
+            };
+        }
+
+        Button MakeBtn(string text, int x, int y, int w)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Location = new Point(x, y);
+            b.Size = new Size(w, P(28));
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = Ui.BtnBorder;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xF5, 0xF8, 0xFC);
+            b.BackColor = Ui.Page;
+            b.ForeColor = Ui.Grey;
+            b.Font = new Font("Microsoft YaHei UI", 9.5f);
+            b.Cursor = Cursors.Hand;
+            return b;
+        }
+
+        void AppendLog(string s)
+        {
+            txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine);
+        }
+
+        void DoJoin()
+        {
+            string name = txtName.Text.Trim();
+            string code = txtCode.Text.Trim().ToUpper();
+            Ini.Set("queue_name", name);
+            btnJoin.Enabled = false;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Join(name, code, out err);
+                BeginInvoke(new Action(() =>
+                {
+                    btnJoin.Enabled = true;
+                    if (o == null)
+                    {
+                        AppendLog("加入失败：" + err);
+                        lblHint.ForeColor = Ui.Red;
+                        lblHint.Text = "请求失败：" + err;
+                        return;
+                    }
+                    string e2 = RemoteQueue.Str(o, "error", "");
+                    if (RemoteQueue.Str(o, "ok", "") != "True")
+                    {
+                        string msg = "加入失败";
+                        if (e2 == "invalid_priority_code") msg = "插队码无效或已被使用";
+                        else if (e2 == "queue_full") msg = "队列已满（最多 " + RemoteQueue.Int(o, "maxQueue", 500) + " 人），请稍后再试";
+                        else if (e2 != "") msg = "加入失败：" + e2;
+                        lblHint.ForeColor = Ui.Red;
+                        lblHint.Text = msg;
+                        AppendLog(msg);
+                        return;
+                    }
+                    ticket = RemoteQueue.Str(o, "ticket", "");
+                    priorityTicket = RemoteQueue.Str(o, "priority", "") == "True";
+                    string used = RemoteQueue.Str(o, "priorityUsed", "");
+                    lastState = "";
+                    deadline = DateTime.MinValue;
+                    RemoteQueue.SetNotified(false);
+                    if (priorityTicket)
+                    {
+                        AppendLog("已使用插队码加入排队，票据 " + ticket + "（付费优先）");
+                        txtCode.Text = "";
+                    }
+                    else
+                    {
+                        AppendLog("已加入排队，票据 " + ticket);
+                    }
+                    PollTick();
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void DoLeave()
+        {
+            if (string.IsNullOrEmpty(ticket)) return;
+            string tk = ticket;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                RemoteQueue.Leave(tk, out err);
+                BeginInvoke(new Action(() =>
+                {
+                    ticket = "";
+                    RemoteQueue.SetTicket("");
+                    RemoteQueue.SetNotified(false);
+                    lastState = "";
+                    priorityTicket = false;
+                    lblBig.Text = "未在排队";
+                    lblBig.ForeColor = Ui.Blue;
+                    lblPos.Text = "已取消排队。";
+                    lblHint.Text = "";
+                    btnRespond.Enabled = false;
+                    btnLeave.Enabled = false;
+                    btnJoin.Enabled = true;
+                    AppendLog("已取消排队");
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void DoRespond()
+        {
+            if (string.IsNullOrEmpty(ticket)) return;
+            string tk = ticket;
+            btnRespond.Enabled = false;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Respond(tk, out err);
+                BeginInvoke(new Action(() =>
+                {
+                    if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
+                    {
+                        AppendLog("已响应，已通过 QQ 通知群主，等待群主复核确认接入");
+                        lblHint.Text = "已响应！已通知群主复核，确认后远程师傅马上接入。";
+                        lblHint.ForeColor = Ui.Green;
+                    }
+                    else
+                    {
+                        lblHint.Text = "响应失败：" + (string.IsNullOrEmpty(err) ? "可能已超时被跳过" : err);
+                        lblHint.ForeColor = Ui.Red;
+                    }
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void PollTick()
+        {
+            if (polling) { UpdateCountdown(); return; }
+            if (string.IsNullOrEmpty(ticket)) { UpdateCountdown(); return; }
+            polling = true;
+            string tk = ticket;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Status(tk, out err);
+                if (IsDisposed) return;
+                BeginInvoke(new Action(() =>
+                {
+                    polling = false;
+                    if (o == null)
+                    {
+                        lblPos.Text = "服务暂不可达：" + err + "（3 秒后重试）";
+                        return;
+                    }
+                    ApplyStatus(o);
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void ApplyStatus(Dictionary<string, object> o)
+        {
+            string st = RemoteQueue.Str(o, "state", "");
+            bool found = RemoteQueue.Str(o, "found", "") == "True";
+            bool notifyOn = RemoteQueue.Str(o, "notifyEnabled", "True") != "False";
+            if (!found || st == "done" || st == "skipped" || st == "left")
+            {
+                if (st == "skipped")
+                {
+                    AppendLog("超时未响应，已自动跳过（可重新排队）");
+                    lblHint.ForeColor = Ui.Red;
+                    lblHint.Text = "5 分钟未响应，已自动跳过。可重新点「加入排队」。";
+                }
+                else if (st == "done") AppendLog("本次远程操作已完成");
+                lblBig.Text = "未在排队";
+                lblBig.ForeColor = Ui.Blue;
+                lblPos.Text = "排队已结束。";
+                btnRespond.Enabled = false;
+                btnLeave.Enabled = false;
+                btnJoin.Enabled = true;
+                RemoteQueue.SetTicket("");
+                RemoteQueue.SetNotified(false);
+                ticket = "";
+                lastState = "";
+                priorityTicket = false;
+                return;
+            }
+            int pos = RemoteQueue.Int(o, "position", 0);
+            int ahead = RemoteQueue.Int(o, "ahead", 0);
+            int waitN = RemoteQueue.Int(o, "waitingCount", 0);
+            int turn = RemoteQueue.Int(o, "turnSeconds", 300);
+            bool prio = RemoteQueue.Str(o, "priority", "") == "True";
+            priorityTicket = prio;
+
+            if (st == "offered" || st == "serving" || (found && pos == 0))
+            {
+                DateTime now = DateTime.Now;
+                if (st == "offered" && lastState != "offered")
+                {
+                    deadline = now.AddSeconds(turn);
+                    AppendLog("排到了！请在 5 分钟内点「立即响应」");
+                }
+                if (st == "responded" && lastState != "responded")
+                {
+                    deadline = now.AddSeconds(turn);
+                    AppendLog("已响应，等待群主确认接入");
+                }
+                int rem = Math.Max(0, (int)(deadline - now).TotalSeconds);
+                if (st == "serving") { lblBig.Text = "已确认 · 等待远程接入"; lblBig.ForeColor = Ui.Green; }
+                else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
+                else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
+                lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
+                    st == "responded" ? "群主会收到 QQ 通知并复核；请在 " + rem + " 秒内保持在线。" :
+                    "5 分钟内不响应会自动跳过；点「立即响应」保留位置。";
+                btnRespond.Enabled = st == "offered";
+                btnLeave.Enabled = true;
+                btnJoin.Enabled = false;
+                lastState = st;
+                if (!RemoteQueue.NotifiedThisTurn && st == "offered")
+                {
+                    RemoteQueue.SetNotified(true);
+                    Reminder.Popup(this, "排到你了", "远程操作队伍排到你了，请在 5 分钟内回到 launcher 窗口点「立即响应」，否则自动跳过。");
+                }
+                return;
+            }
+            lblBig.Text = "排队中 · 前面还有 " + ahead + " 人" + (prio ? "（插队）" : "");
+            lblBig.ForeColor = prio ? Color.FromArgb(0x7B, 0x3F, 0xE4) : Ui.Blue;
+            string waitTxt = "当前位置第 " + pos + " 位 · 等待队列 " + waitN + " 人";
+            if (!notifyOn) waitTxt += " · 师傅休息中，恢复后才叫号";
+            else waitTxt += " · 排到后会提醒。";
+            lblPos.Text = waitTxt;
+            btnRespond.Enabled = false;
+            btnLeave.Enabled = true;
+            btnJoin.Enabled = false;
+            lastState = st;
+        }
+
+        void UpdateCountdown()
+        {
+            if (deadline == DateTime.MinValue) return;
+            if (lastState != "offered") return;
+            int rem = Math.Max(0, (int)(deadline - DateTime.Now).TotalSeconds);
+            lblBig.Text = "轮到你了！" + rem + " 秒内响应";
+        }
+    }
+
+    // 桌面提醒：托盘气泡；点击气泡可打开排队窗。
+    internal static class Reminder
+    {
+        static NotifyIcon tray;
+        static QueueForm hooked;
+
+        static void EnsureTray()
+        {
+            if (tray != null) return;
+            tray = new NotifyIcon();
+            try
+            {
+                Icon ico = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (ico != null) tray.Icon = ico;
+            }
+            catch { }
+            tray.Text = "DSH 启动器 · 远程操作";
+            tray.Visible = true;
+        }
+
+        public static void Popup(QueueForm owner, string title, string text)
+        {
+            try
+            {
+                EnsureTray();
+                tray.BalloonTipTitle = title;
+                tray.BalloonTipText = text;
+                tray.BalloonTipIcon = ToolTipIcon.Info;
+                tray.ShowBalloonTip(10000);
+                if (hooked != owner)
+                {
+                    hooked = owner;
+                    tray.BalloonTipClicked -= OnClick;
+                    tray.BalloonTipClicked += OnClick;
+                }
+            }
+            catch { }
+        }
+
+        static void OnClick(object sender, EventArgs e)
+        {
+            try
+            {
+                QueueForm f = QueueForm.Current;
+                if (f != null && !f.IsDisposed)
+                {
+                    f.WindowState = FormWindowState.Normal;
+                    f.Activate();
+                    f.BringToFront();
+                }
+            }
+            catch { }
+        }
+    }
+}

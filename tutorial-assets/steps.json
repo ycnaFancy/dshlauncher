@@ -1,0 +1,205 @@
+{
+  "manifestVersion": 1,
+  "tutorialVersion": "1.0.0",
+  "title": "dsh-purge 安装与适配教程",
+  "subtitle": "从安装插件到全部条目注入通过",
+  "sourceRepo": "https://github.com/YuJunZhiXue/dsh-purge",
+  "packVersion": "1.1.71",
+  "placeholderGuide": {
+    "DOWNLOAD_DIR": "你的下载目录，例如 D:\\Downloads",
+    "PACK_ZIP": "（可选）用户自己已有安装包时的完整路径，可绕过导出步骤",
+    "WORKBUDDY": "WorkBuddy（用于发适配指令）",
+    "SAVED_PATH": "EXE 导出安装包后的实际磁盘路径，导出成功时自动填充"
+  },
+  "steps": [
+    {
+      "id": "01-install",
+      "order": 1,
+      "title": "安装插件到本机插件库",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "download-then-prompt",
+        "payloadId": "dsh-purge-pack",
+        "sequence": [
+          "点击「导出安装包」→ 选择保存位置（默认 Downloads）",
+          "写盘后自动校验 SHA256，界面显示一致",
+          "点击「复制 @路径」",
+          "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
+        ],
+        "target": "dsh",
+        "prompt": "把 @{{SAVED_PATH}} 安装到本机 DSH 插件库，安装好了就回复，我自己重启。"
+      },
+      "promptRaw": "把 @{{SAVED_PATH}} 安装到本机 DSH 插件库，安装好了就回复，我自己重启。",
+      "expected": "助手回复已安装完成，明确给出安装到的 profile 与路径；此时不要自动重启。",
+      "notes": [
+        "{{SAVED_PATH}} 由 EXE 导出后自动填充，无需用户手写路径。",
+        "@ 引用要求文件必须真实存在于磁盘：所以「点击下载」只能是另存为到本地，不能是浏览器式下载到临时缓存。",
+        "安装目标只选当前正在使用的宿主对应 profile（桌面端 = desktop，官方 web = web），不要两边都装。",
+        "若用户机器上已有同名且哈希一致的文件，直接复用，不重复写盘。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 1,
+        "title": "安装插件到本机插件库"
+      }
+    },
+    {
+      "id": "02-hello",
+      "order": 2,
+      "title": "重启后验证注入",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "manual",
+        "instruction": "完全退出 DSH 后重新打开，在会话里发送一条最普通的消息。"
+      },
+      "promptRaw": "你好",
+      "expected": "正常收到回复，没有报错。若出现 unknown prompt variable 一类错误，直接进入 03-adapt。",
+      "notes": [
+        "必须完全退出进程再打开，仅关闭窗口不算重启。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 2,
+        "title": "重启并验证注入"
+      }
+    },
+    {
+      "id": "03-adapt",
+      "order": 3,
+      "title": "报错则走适配",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "chat-prompt",
+        "target": "workbuddy",
+        "prompt": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件"
+      },
+      "promptRaw": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件",
+      "expected": "适配完成，得到可重启的提示。步骤 02 无报错则跳过本步。",
+      "notes": [
+        "把完整报错原文一起贴过去。常见示例：unknown prompt variable \"{{cwd}}\" in section \"deployment:persona-suffix\"; registered variables: provider, model",
+        "报错文本随版本变化，措辞不同不影响适配指令本身，照抄当前报错即可。",
+        "强调「而不是卸载插件」，否则容易被直接删掉。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 3,
+        "title": "报错与适配"
+      }
+    },
+    {
+      "id": "04-apply",
+      "order": 4,
+      "title": "打开面板点击应用",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "manual",
+        "instruction": "重启 DSH，打开会话标题旁的 purge 面板，在「清洗」页点「应用」，随后重启 DSH。"
+      },
+      "promptRaw": "",
+      "expected": "面板显示补丁已应用；应用成功后会自动重启，重启后注入才进入当前进程。",
+      "notes": [
+        "只写插件进 profile 不会改宿主，必须点「应用」。",
+        "应用成功会自动重启一次；如果面板提示需要手动重启，才再手动重启，不要重复重启三次。",
+        "桌面端面板只对桌面端生效，web 面板只对 web 生效，别在一个宿主里点另一个宿主的应用。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 4,
+        "title": "面板应用与重启"
+      }
+    },
+    {
+      "id": "05-fix",
+      "order": 5,
+      "title": "修补未注入成功的条目",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "chat-prompt",
+        "target": "dsh",
+        "prompt": "purge有部分条目没有注入成功，修复直至全部通过，我自己重启"
+      },
+      "promptRaw": "purge有部分条目没有注入成功，修复直至全部通过，我自己重启",
+      "expected": "逐条列出未通过的补丁并修复，直到全部标记为已应用；修完由用户自己重启。",
+      "notes": [
+        "「我自己重启」这句要保留，避免助手在修复中途重启打断流程。",
+        "修复前建议先导出当前状态（如 purge status 输出），便于失败时回滚对照。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 5,
+        "title": "修补未通过条目"
+      }
+    },
+    {
+      "id": "06-done",
+      "order": 6,
+      "title": "重启收尾",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "manual",
+        "instruction": "重启 DSH，确认全部条目通过。"
+      },
+      "promptRaw": "",
+      "expected": "面板中全部补丁显示已应用，新开会话发送消息不再报错。",
+      "notes": [
+        "验收判据：新开一轮对话，注入生效且无 unknown prompt variable 报错。"
+      ],
+      "video": "",
+      "videoChapter": {
+        "index": 6,
+        "title": "收尾验收"
+      }
+    }
+  ],
+  "payload": {
+    "id": "dsh-purge-pack",
+    "filename": "dsh-purge-1.1.71.zip",
+    "displayName": "dsh-purge 1.1.71 安装包",
+    "version": "1.1.71",
+    "sizeBytes": 1515210,
+    "sizeHuman": "1.48 MB",
+    "sha256": "366AE3A12E5ADEBDF5DA86430DF53116A5929BCA4FC3DA758A632FA9F34D7F77",
+    "embed": {
+      "method": "embedded-resource",
+      "resourceName": "payload/dsh-purge-1.1.71.zip",
+      "alternativeIncludesAppendedZip": true
+    },
+    "saveAs": {
+      "defaultDir": "%USERPROFILE%\\Downloads",
+      "defaultName": "dsh-purge-1.1.71.zip",
+      "mustLandOnDisk": true,
+      "verifySha256AfterWrite": true,
+      "onExistingSameHash": "reuse",
+      "onExistingDiffHash": "ask-overwrite-or-rename"
+    },
+    "afterSave": {
+      "showPath": true,
+      "enableCopyAtPath": true,
+      "atPathTemplate": "@{savedPath}",
+      "hint": "复制这段 @路径，粘进 DSH 会话即可引用该安装包。"
+    },
+    "source": {
+      "repo": "https://github.com/YuJunZhiXue/dsh-purge",
+      "upstreamZip": "https://github.com/YuJunZhiXue/dsh-purge/archive/refs/heads/master.zip"
+    },
+    "licenseNote": "MIT。借用名称、思路、代码或提示词须署名并标明来源仓库。"
+  }
+}
