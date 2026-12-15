@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -78,37 +79,57 @@ namespace DshLauncher
         public const string KeyToken = "github_token";
         public const string KeyLogin = "github_login";
 
-        // 读取本机已有的 GitHub 登录态：优先 launcher.ini 的 github_token；否则从 git credential 管理器取 github.com 凭证。
+        // 直接读 Windows 凭据管理器里的 git GitHub 凭证：不启动 git.exe，避免 Git Credential Manager
+        // 弹出 CredentialHelperSelector。目标名可能是新式 git:https://github.com 或旧式 LegacyGeneric:...。
+        [StructLayout(LayoutKind.Sequential)]
+        struct CREDENTIAL
+        {
+            public int Flags;
+            public int Type;
+            public string TargetName;
+            public string Comment;
+            public long LastWritten;
+            public int CredentialBlobSize;
+            public IntPtr CredentialBlob;
+            public int Persist;
+            public int AttributeCount;
+            public IntPtr Attributes;
+            public string TargetAlias;
+            public string UserName;
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool CredReadW(string target, int type, int flags, out IntPtr cred);
+
+        [DllImport("advapi32.dll")]
+        static extern void CredFree(IntPtr buffer);
+
+        static string ReadCredToken(string target)
+        {
+            IntPtr p = IntPtr.Zero;
+            try
+            {
+                if (!CredReadW(target, 1, 0, out p) || p == IntPtr.Zero) return "";
+                CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
+                if (c.CredentialBlobSize <= 0 || c.CredentialBlob == IntPtr.Zero) return "";
+                byte[] buf = new byte[c.CredentialBlobSize];
+                Marshal.Copy(c.CredentialBlob, buf, 0, buf.Length);
+                string s = Encoding.Unicode.GetString(buf).TrimEnd('\0');
+                if (s.StartsWith("gho_") || s.StartsWith("ghp_") || s.StartsWith("github_pat_")) return s;
+                return "";
+            }
+            catch { return ""; }
+            finally { if (p != IntPtr.Zero) { try { CredFree(p); } catch { } } }
+        }
+
         public static string DetectLocalToken()
         {
             string saved = Token;
             if (!string.IsNullOrEmpty(saved)) return saved;
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo("git", "credential fill");
-                psi.RedirectStandardInput = true;
-                psi.RedirectStandardOutput = true;
-                psi.RedirectStandardError = true;
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                using (Process p = new Process())
-                {
-                    p.StartInfo = psi;
-                    p.Start();
-                    p.StandardInput.Write("protocol=https\nhost=github.com\n\n");
-                    p.StandardInput.Close();
-                    string output = p.StandardOutput.ReadToEnd();
-                    p.WaitForExit(5000);
-                    string token = "";
-                    foreach (string line in output.Split('\n'))
-                    {
-                        string t = line.Trim();
-                        if (t.StartsWith("password=")) { token = t.Substring("password=".Length); break; }
-                    }
-                    if (!string.IsNullOrEmpty(token)) return token;
-                }
-            }
-            catch { }
+            string t = ReadCredToken("git:https://github.com");
+            if (!string.IsNullOrEmpty(t)) return t;
+            t = ReadCredToken("LegacyGeneric:target=git:https://github.com");
+            if (!string.IsNullOrEmpty(t)) return t;
             return "";
         }
 
