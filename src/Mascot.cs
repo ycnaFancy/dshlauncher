@@ -32,6 +32,20 @@ namespace DshLauncher
             catch { return null; }
         }
 
+        // 嵌入的位图资源（按资源名取，如 qq-group）；不存在返回 null。
+        public static Bitmap ResourceBitmap(string name)
+        {
+            try
+            {
+                using (Stream s = LoadRes(name))
+                {
+                    if (s == null) return null;
+                    using (Image img = Image.FromStream(s)) return new Bitmap(img);
+                }
+            }
+            catch { return null; }
+        }
+
         public static Bitmap[] Frames(string skin, string state)
         {
             string key = skin + "." + state;

@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.11.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.11.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.12.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.12.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.11";
+        public const string Ver = "v5.9.12";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1194,13 +1194,18 @@ namespace DshLauncher
 
             // v5.7.1-tut：内嵌 6 步安装/适配教程 + 安装包导出
             var btnTutorial = Ghost("破甲教程", P(364), P(438), P(86), P(24));
-            btnTutorial.Click += (o, e) => { new TutorialForm().Show(this); };
+            btnTutorial.Click += (o, e) => { TutorialForm.ShowSingleton(this); };
             Controls.Add(btnTutorial);
 
             // 免费远程操作服务：匿名排队，排到后提醒，60 秒不响应自动跳过
             var btnQueue = Ghost("远程排队", P(458), P(438), P(86), P(24));
             btnQueue.Click += (o, e) => { QueueForm.ShowSingleton(this); };
             Controls.Add(btnQueue);
+
+            // 关于页：启动器重要性原文 + QQ 群二维码
+            var btnAbout = Ghost("关于", P(552), P(438), P(60), P(24));
+            btnAbout.Click += (o, e) => { AboutForm.ShowSingleton(this); };
+            Controls.Add(btnAbout);
 
             lblUpd = new Label();
             lblUpd.AutoSize = true;
@@ -1212,7 +1217,7 @@ namespace DshLauncher
             Controls.Add(lblUpd);
 
             // 底部按钮按实际字体测量宽高，避免系统文本放大 / 字体回退 / 高 DPI 下文字被裁切
-            Button[] rowBtns = new Button[] { btnStart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue };
+            Button[] rowBtns = new Button[] { btnStart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
             int rowBottom = ClientSize.Height - P(12);
             int cx = P(20);
             int maxH = P(24);

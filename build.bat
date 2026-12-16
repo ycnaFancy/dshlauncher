@@ -56,7 +56,7 @@ if "%ADMIN_BUILD%"=="1" set ADMIN_SRC=src\AdminForm.cs
   /r:System.Web.Extensions.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs %ADMIN_SRC% %CFG%
+  src\DSHLauncher.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs %ADMIN_SRC% %CFG%
 if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe

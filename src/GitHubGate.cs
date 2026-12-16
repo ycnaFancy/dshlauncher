@@ -99,8 +99,6 @@ namespace DshLauncher
     {
         public const string KeyToken = "github_token";
         public const string KeyLogin = "github_login";
-        // 匿名接口限流后，记录恢复时间，期间不再发请求（避免继续烧配额/反复报错）
-        public static DateTime LimitedUntil = DateTime.MinValue;
 
         // 直接读 Windows 凭据管理器里的 git GitHub 凭证：不启动 git.exe，避免 Git Credential Manager
         // 弹出 CredentialHelperSelector。目标名可能是新式 git:https://github.com 或旧式 LegacyGeneric:...。
@@ -272,58 +270,6 @@ namespace DshLauncher
                 return false;
             }
             catch (Exception ex) { error = ex.Message; return false; }
-        }
-
-        // 公开接口按 GitHub 用户名查 Star 列表（无需 token）：GET /users/{login}/starred
-        public static bool CheckUserStar(string username, string repo, out string error)
-        {
-            error = "";
-            username = (username ?? "").Trim();
-            if (username.StartsWith("@")) username = username.Substring(1);
-            if (username.Length == 0) { error = "请填写 GitHub 用户名"; return false; }
-            string want = (repo ?? "").ToLowerInvariant();
-            int status;
-            if (DateTime.UtcNow < LimitedUntil)
-            {
-                int mins = Math.Max(1, (int)Math.Ceiling((LimitedUntil - DateTime.UtcNow).TotalMinutes));
-                error = "GitHub 接口限流（匿名接口 60 次/小时），约 " + mins + " 分钟后恢复";
-                return false;
-            }
-            try
-            {
-                for (int page = 1; page <= 10; page++)
-                {
-                    string url = "https://api.github.com/users/" + Uri.EscapeDataString(username) + "/starred?per_page=100&page=" + page;
-                    string json = Net.Request("GET", url, null, null, null, 15000, out status);
-                    if (status == 404) { error = "GitHub 用户不存在：" + username; return false; }
-                    if (status == 403)
-                    {
-                        long reset = Net.LastRateLimitReset;
-                        long nowSec = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-                        int mins = reset > nowSec ? (int)Math.Ceiling((reset - nowSec) / 60.0) : 30;
-                        if (mins < 1) mins = 1;
-                        LimitedUntil = DateTime.UtcNow.AddMinutes(mins);
-                        error = "GitHub 接口限流（匿名接口 60 次/小时），约 " + mins + " 分钟后恢复";
-                        return false;
-                    }
-                    if (status != 200) { error = "GitHub API HTTP " + status; return false; }
-                    JavaScriptSerializer ser = new JavaScriptSerializer();
-                    ser.MaxJsonLength = int.MaxValue;
-                    System.Collections.IEnumerable arr = ser.DeserializeObject(json) as System.Collections.IEnumerable;
-                    if (arr == null) return false;
-                    int count = 0;
-                    foreach (object o in arr)
-                    {
-                        count++;
-                        Dictionary<string, object> d = o as Dictionary<string, object>;
-                        if (d != null && d.ContainsKey("full_name") &&
-                            Convert.ToString(d["full_name"]).ToLowerInvariant() == want) return true;
-                    }
-                    if (count < 100) return false;
-                }
-            }
-            catch (Exception ex) { error = ex.Message; return false; }
-            return false;
         }
 
         public static string RepoUrl(string repo)
