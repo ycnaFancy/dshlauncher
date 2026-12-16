@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.10.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.10.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.11.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.11.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.10";
+        public const string Ver = "v5.9.11";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1197,7 +1197,7 @@ namespace DshLauncher
             btnTutorial.Click += (o, e) => { new TutorialForm().Show(this); };
             Controls.Add(btnTutorial);
 
-            // 免费远程操作服务：匿名排队，排到后提醒，5 分钟不响应自动跳过
+            // 免费远程操作服务：匿名排队，排到后提醒，60 秒不响应自动跳过
             var btnQueue = Ghost("远程排队", P(458), P(438), P(86), P(24));
             btnQueue.Click += (o, e) => { QueueForm.ShowSingleton(this); };
             Controls.Add(btnQueue);

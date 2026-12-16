@@ -193,7 +193,7 @@ namespace DshLauncher
     }
 
     // 排队对话框：无需登录即可排队；支持付费插队码（优先于普通票）；
-    // 排到后弹出提醒（置顶），5 分钟内不响应自动跳过。提醒开关由服务端管理员统一控制。
+    // 排到后弹出提醒（置顶），60 秒内不响应自动跳过。提醒开关由服务端管理员统一控制。
     internal sealed class QueueForm : Form
     {
         static QueueForm instance;
@@ -277,7 +277,7 @@ namespace DshLauncher
             sub.Location = new Point(P(50), P(38));
             sub.ForeColor = Ui.Sub;
             sub.Font = new Font("Microsoft YaHei UI", 9f);
-            sub.Text = "免费排队，无需登录 · 排到后提醒，5 分钟内不响应自动跳过";
+            sub.Text = "免费排队，无需登录 · 排到后提醒，60 秒内不响应自动跳过";
             Controls.Add(sub);
 
             // 状态区：发丝线分隔，突出当前排队状态
@@ -576,7 +576,7 @@ namespace DshLauncher
                 {
                     AppendLog("超时未响应，已自动跳过（可重新排队）");
                     lblHint.ForeColor = Ui.Red;
-                    lblHint.Text = "5 分钟未响应，已自动跳过。可重新点「加入排队」。";
+                    lblHint.Text = "超时未响应，已自动跳过。可重新点「加入排队」。";
                 }
                 else if (st == "done") AppendLog("本次远程操作已完成");
                 lblBig.Text = "未在排队";
@@ -595,14 +595,14 @@ namespace DshLauncher
             int pos = RemoteQueue.Int(o, "position", 0);
             int ahead = RemoteQueue.Int(o, "ahead", 0);
             int waitN = RemoteQueue.Int(o, "waitingCount", 0);
-            int turn = RemoteQueue.Int(o, "turnSeconds", 300);
+            int turn = RemoteQueue.Int(o, "turnSeconds", 60);
             bool prio = RemoteQueue.Str(o, "priority", "") == "True";
             priorityTicket = prio;
 
             if (st == "offered" || st == "serving" || (found && pos == 0))
             {
                 DateTime now = DateTime.Now;
-                // 倒计时以服务端 remainingMs 为准：关窗重开、轮询刷新都不会把 5 分钟重新攒满
+                // 倒计时以服务端 remainingMs 为准：关窗重开、轮询刷新都不会把响应窗口重新攒满
                 long remMs = -1;
                 if (o.ContainsKey("current") && o["current"] != null)
                 {
@@ -613,7 +613,7 @@ namespace DshLauncher
                 if (st == "offered" && lastState != "offered")
                 {
                     deadline = remMs >= 0 ? now.AddMilliseconds(remMs) : now.AddSeconds(turn);
-                    AppendLog("排到了！请在 " + Math.Max(1, (int)(remMs / 1000)) + " 秒内点「立即响应」");
+                    AppendLog("排到了！请在 " + (remMs >= 0 ? Math.Max(1, (int)(remMs / 1000)) : turn) + " 秒内点「立即响应」");
                 }
                 if (st == "responded" && lastState != "responded")
                 {
@@ -628,7 +628,7 @@ namespace DshLauncher
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
                     st == "responded" ? "请 QQ 私信群主，并提供截图验证；请在 " + rem + " 秒内保持在线。" :
-                    "5 分钟内不响应会自动跳过；点「立即响应」保留位置。";
+                    turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;
                 btnJoin.Enabled = false;
@@ -636,7 +636,7 @@ namespace DshLauncher
                 if (!RemoteQueue.NotifiedThisTurn && st == "offered")
                 {
                     RemoteQueue.SetNotified(true);
-                    Reminder.Popup(this, "排到你了", "远程操作队伍排到你了，请在 5 分钟内回到 launcher 窗口点「立即响应」，否则自动跳过。");
+                    Reminder.Popup(this, "排到你了", "远程操作队伍排到你了，请在 " + turn + " 秒内回到 launcher 窗口点「立即响应」，否则自动跳过。");
                 }
                 return;
             }
