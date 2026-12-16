@@ -16,6 +16,42 @@ namespace DshLauncher
         int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
 
         Label lblInfo;
+        Button btnAP1;
+        Button btnAP2;
+        Button btnAP3;
+        Dictionary<string, Dictionary<string, object>> periodMap = new Dictionary<string, Dictionary<string, object>>();
+        void PickAdminPeriod(string id)
+        {
+            activePeriod = id;
+            UpdatePeriodButtons();
+            PollOnce();
+        }
+        static string Ptxt(Dictionary<string, object> p, string actId)
+        {
+            if (p == null) return "";
+            string id = RemoteQueue.Str(p, "id", "");
+            string name = RemoteQueue.Str(p, "name", RemoteQueue.PeriodName(id));
+            string start = RemoteQueue.Str(p, "start", "");
+            string end = RemoteQueue.Str(p, "end", "");
+            bool open = RemoteQueue.Str(p, "open", "") == "True" || RemoteQueue.Str(p, "open", "") == "true";
+            int wc = RemoteQueue.Int(p, "waitingCount", -1);
+            if (wc < 0) wc = RemoteQueue.Int(p, "waiting", 0);
+            return name + (start != "" ? " " + start + "-" + end : "") + (open ? " ●开放" : " ○未开") + " · 等" + wc + (id == actId ? " [已选]" : "");
+        }
+        void UpdatePeriodButtons()
+        {
+            foreach (Button b in new Button[] { btnAP1, btnAP2, btnAP3 })
+            {
+                string id = b.Tag as string;
+                Dictionary<string, object> pd = null;
+                periodMap.TryGetValue(id ?? "", out pd);
+                bool sel = id == activePeriod;
+                b.Text = Ptxt(pd, activePeriod);
+                b.BackColor = sel ? Color.FromArgb(0xE8, 0xF1, 0xFF) : Ui.Page;
+                b.ForeColor = sel ? Ui.Blue : Ui.Ink;
+                b.FlatAppearance.BorderColor = sel ? Ui.Blue : Ui.BtnBorder;
+            }
+        }
         Label lblCur;
         Label lblMsg;
         ListBox lstQueue;
@@ -34,7 +70,9 @@ namespace DshLauncher
         bool notifyOn = true;
         string curTicket = "";
         string curState = "";
+        string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
+        List<Dictionary<string, object>> periods = new List<Dictionary<string, object>>();
 
         static readonly object Gate = new object();
 
@@ -108,26 +146,44 @@ namespace DshLauncher
             lblInfo.Text = "正在读取队列…";
             Controls.Add(lblInfo);
 
-            btnConfirm = UiKit.Primary("确认接入（二次响应）", sc, 20, 112, 160, 30);
+            // v2：三时段切换按钮（p1 上午 / p2 下午 / p3 晚间）
+            btnAP1 = new Button(); btnAP2 = new Button(); btnAP3 = new Button();
+            string[] pids = { RemoteQueue.PeriodP1, RemoteQueue.PeriodP2, RemoteQueue.PeriodP3 };
+            Button[] pbs = { btnAP1, btnAP2, btnAP3 };
+            for (int i = 0; i < 3; i++)
+            {
+                Button b = pbs[i];
+                b.Tag = pids[i];
+                b.FlatStyle = FlatStyle.Flat;
+                b.FlatAppearance.BorderSize = 1;
+                b.Font = new Font("Microsoft YaHei UI", 9f);
+                b.Location = new Point(P(20 + i * 238), P(102));
+                b.Size = new Size(P(226), P(24));
+                string pid = pids[i];
+                b.Click += (o, e) => PickAdminPeriod(pid);
+                Controls.Add(b);
+            }
+
+            btnConfirm = UiKit.Primary("确认接入（二次响应）", sc, 20, 130, 160, 30);
             btnConfirm.Click += (o, e) => Post("/api/admin/confirm", "{}");
             Controls.Add(btnConfirm);
-            btnComplete = UiKit.Ghost("完成并叫下一位", sc, 190, 112, 140, 30);
+            btnComplete = UiKit.Ghost("完成并叫下一位", sc, 190, 130, 140, 30);
             btnComplete.Click += (o, e) => Post("/api/admin/complete", "{}");
             Controls.Add(btnComplete);
-            btnSkip = UiKit.Ghost("跳过当前", sc, 340, 112, 90, 30);
+            btnSkip = UiKit.Ghost("跳过当前", sc, 340, 130, 90, 30);
             btnSkip.Click += (o, e) => Post("/api/admin/skip", "{}");
             Controls.Add(btnSkip);
-            btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 112, 160, 30);
+            btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 130, 160, 30);
             btnNotify.Click += (o, e) => ToggleNotify();
             Controls.Add(btnNotify);
-            btnPrioritize = UiKit.Ghost("置顶选中", sc, 610, 112, 110, 30);
+            btnPrioritize = UiKit.Ghost("置顶选中", sc, 610, 130, 110, 30);
             btnPrioritize.Click += (o, e) => Prioritize();
             Controls.Add(btnPrioritize);
 
             lblCur = new Label();
             lblCur.AutoSize = false;
             lblCur.Size = new Size(P(700), P(24));
-            lblCur.Location = new Point(P(20), P(154));
+            lblCur.Location = new Point(P(20), P(172));
             lblCur.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
             lblCur.ForeColor = Ui.Ink;
             lblCur.Text = "当前叫号：无";
@@ -138,13 +194,13 @@ namespace DshLauncher
             qHead.Text = "等待队列（点选后可按「置顶选中」提升为优先）";
             qHead.ForeColor = Ui.Sub;
             qHead.Font = new Font("Microsoft YaHei UI", 9f);
-            qHead.Location = new Point(P(20), P(184));
+            qHead.Location = new Point(P(20), P(202));
             Controls.Add(qHead);
 
-            FramePanel qFrame = UiKit.Frame(this, sc, 20, 206, 700, 150, Color.White);
+            FramePanel qFrame = UiKit.Frame(this, sc, 20, 224, 700, 140, Color.White);
             lstQueue = new ListBox();
             lstQueue.Location = new Point(P(8), P(6));
-            lstQueue.Size = new Size(P(684), P(138));
+            lstQueue.Size = new Size(P(684), P(128));
             lstQueue.Font = new Font("Consolas", 10f);
             lstQueue.IntegralHeight = false;
             lstQueue.BorderStyle = BorderStyle.None;
@@ -238,7 +294,9 @@ namespace DshLauncher
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Admin("GET", "/api/admin/queue", null, out err);
+                string qp = "/api/admin/queue";
+                if (activePeriod != "") qp += "?period=" + Uri.EscapeDataString(activePeriod);
+                Dictionary<string, object> o = RemoteQueue.Admin("GET", qp, null, out err);
                 if (IsDisposed) return;
                 BeginInvoke(new Action(() =>
                 {
@@ -256,9 +314,73 @@ namespace DshLauncher
             t.Start();
         }
 
+        static List<Dictionary<string, object>> ToList2(Dictionary<string, object> o, string key)
+        {
+            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
+            if (o == null || !o.ContainsKey(key) || o[key] == null) return list;
+            IEnumerable en = o[key] as IEnumerable;
+            if (en == null) return list;
+            foreach (object item in en)
+            {
+                Dictionary<string, object> d = item as Dictionary<string, object>;
+                if (d != null) list.Add(d);
+            }
+            return list;
+        }
+
+        static string PName(Dictionary<string, object> p)
+        {
+            string id = RemoteQueue.Str(p, "id", "");
+            string name = RemoteQueue.Str(p, "name", "");
+            if (name == "") name = RemoteQueue.PeriodName(id);
+            string start = RemoteQueue.Str(p, "start", "");
+            string end = RemoteQueue.Str(p, "end", "");
+            bool open = RemoteQueue.Str(p, "open", "") == "True" || RemoteQueue.Str(p, "open", "") == "true";
+            int wc = RemoteQueue.Int(p, "waitingCount", -1);
+            if (wc < 0) wc = RemoteQueue.Int(p, "waiting", 0);
+            return name + " " + (start != "" || end != "" ? start + "-" + end + " " : "") + (open ? "开放中" : "未开放") +
+                (wc >= 0 ? " 等待" + wc + "人" : "");
+        }
+
+        void ApplyPeriods(Dictionary<string, object> o)
+        {
+            // snapshot 里的 periods（v2 合约）；缺失时回退写死 p1/p2/p3 概览
+            Dictionary<string, object> snap = null;
+            if (o != null && o.ContainsKey("snapshot") && o["snapshot"] != null) snap = o["snapshot"] as Dictionary<string, object>;
+            Dictionary<string, object> src = snap != null ? snap : o;
+            string act = "";
+            if (src != null && src.ContainsKey("activePeriod") && src["activePeriod"] != null)
+            {
+                Dictionary<string, object> ap = src["activePeriod"] as Dictionary<string, object>;
+                if (ap != null) act = RemoteQueue.Str(ap, "id", "");
+                else act = Convert.ToString(src["activePeriod"]);
+            }
+            if (act == "" && o != null) act = RemoteQueue.Str(o, "activePeriod", "");
+            activePeriod = act;
+            periods = ToList2(src, "periods");
+            periodMap.Clear();
+            foreach (Dictionary<string, object> pd in periods)
+            {
+                string pid = RemoteQueue.Str(pd, "id", "");
+                if (pid != "") periodMap[pid] = pd;
+            }
+            UpdatePeriodButtons();
+        }
+
         void Apply(Dictionary<string, object> o)
         {
             lblInfo.ForeColor = Ui.Sub;
+            // 若队列数据只放在 snapshot 里，补到顶层供后续字段读取（v1 顶层结构保持不动）
+            if (o != null && o.ContainsKey("snapshot") && o["snapshot"] != null)
+            {
+                Dictionary<string, object> sn = o["snapshot"] as Dictionary<string, object>;
+                if (sn != null)
+                {
+                    foreach (KeyValuePair<string, object> kv in sn)
+                        if (!o.ContainsKey(kv.Key)) o[kv.Key] = kv.Value;
+                }
+            }
+            ApplyPeriods(o);
             notifyOn = RemoteQueue.Str(o, "notifyEnabled", "True") != "False";
             int wc = RemoteQueue.Int(o, "waitingCount", 0);
             int maxQ = RemoteQueue.Int(o, "maxQueue", 500);
@@ -354,12 +476,24 @@ namespace DshLauncher
             return list;
         }
 
+        // 给操作请求 JSON 注入当前 activePeriod（合约：admin 端点接受可选 period 字段）
+        string WithPeriod(string body)
+        {
+            string b = string.IsNullOrEmpty(body) ? "{}" : body.Trim();
+            if (b.Length == 0 || b[0] != '{') return b;
+            if (b.IndexOf("\"period\"", StringComparison.Ordinal) >= 0) return b;
+            string pj = activePeriod != "" ? RemoteQueue.Quote(activePeriod) : "\"\"";
+            if (b == "{}") return "{\"period\":" + pj + "}";
+            return "{\"period\":" + pj + "," + b.Substring(1);
+        }
+
         void Post(string path, string body)
         {
+            string sendBody = WithPeriod(body);
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Admin("POST", path, body, out err);
+                Dictionary<string, object> o = RemoteQueue.Admin("POST", path, sendBody, out err);
                 if (IsDisposed) return;
                 BeginInvoke(new Action(() =>
                 {
@@ -384,7 +518,7 @@ namespace DshLauncher
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Admin("POST", "/api/admin/notify", "{\"enabled\":" + (want ? "true" : "false") + "}", out err);
+                Dictionary<string, object> o = RemoteQueue.Admin("POST", "/api/admin/notify", WithPeriod("{\"enabled\":" + (want ? "true" : "false") + "}"), out err);
                 if (IsDisposed) return;
                 BeginInvoke(new Action(() =>
                 {
@@ -411,7 +545,7 @@ namespace DshLauncher
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Admin("POST", "/api/admin/codes", "{\"count\":1}", out err);
+                Dictionary<string, object> o = RemoteQueue.Admin("POST", "/api/admin/codes", WithPeriod("{\"count\":1}"), out err);
                 if (IsDisposed) return;
                 BeginInvoke(new Action(() =>
                 {
