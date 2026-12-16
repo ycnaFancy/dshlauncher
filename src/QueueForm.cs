@@ -97,15 +97,50 @@ namespace DshLauncher
             try { return Convert.ToInt32(o[key]); } catch { return def; }
         }
 
+        // v2 时段常量（服务端 periodId）
+        public const string PeriodP1 = "p1";
+        public const string PeriodP2 = "p2";
+        public const string PeriodP3 = "p3";
+
+        public static string PeriodName(string id)
+        {
+            if (id == PeriodP1) return "上午";
+            if (id == PeriodP2) return "下午";
+            if (id == PeriodP3) return "晚间";
+            return id ?? "";
+        }
+
         public static Dictionary<string, object> Join(string name, string priorityCode, out string error)
+        {
+            return Join(name, priorityCode, "", out error);
+        }
+
+        public static Dictionary<string, object> Join(string name, string priorityCode, string period, out string error)
         {
             int status;
             string body = "{\"clientId\":" + Quote(ClientId) + ",\"name\":" + Quote(name ?? "") +
-                ",\"priorityCode\":" + Quote(priorityCode ?? "") + "}";
+                ",\"priorityCode\":" + Quote(priorityCode ?? "");
+            if (!string.IsNullOrEmpty(period)) body += ",\"period\":" + Quote(period);
+            body += "}";
             Dictionary<string, object> o = PostJson("/api/join", body, 10000, out status, out error);
             if (o == null) return null;
             string ticket = Str(o, "ticket", "");
             if (!string.IsNullOrEmpty(ticket)) { SetTicket(ticket); SetNotified(false); }
+            return o;
+        }
+
+        // 未响应被跳过后的原位置恢复（每票 1 次，服务端校验 clientId）
+        public static Dictionary<string, object> Reclaim(string ticket, out string error)
+        {
+            int status;
+            string body = "{\"ticket\":" + Quote(ticket ?? "") + ",\"clientId\":" + Quote(ClientId) + "}";
+            Dictionary<string, object> o = PostJson("/api/reclaim", body, 8000, out status, out error);
+            if (o == null) return null;
+            if (Str(o, "ok", "") == "True")
+            {
+                string tk = Str(o, "ticket", ticket);
+                if (!string.IsNullOrEmpty(tk)) { SetTicket(tk); SetNotified(false); }
+            }
             return o;
         }
 
@@ -211,14 +246,32 @@ namespace DshLauncher
         Button btnJoin;
         Button btnLeave;
         Button btnRespond;
+        Button btnReclaim;
         Button btnClose;
+        Button btnP1;
+        Button btnP2;
+        Button btnP3;
         TextBox txtLog;
         System.Windows.Forms.Timer tick;
         string ticket;
         string lastState = "";
         DateTime deadline = DateTime.MinValue;
+        DateTime lastPollAt = DateTime.MinValue;
         bool polling;
         bool priorityTicket;
+
+        // v2：时段选择 + 未响应恢复原位置
+        string selectedPeriod = RemoteQueue.PeriodP1;
+        bool periodPickedByUser;
+        string activePeriod = "";
+        string periodName1 = "上午", periodName2 = "下午", periodName3 = "晚间";
+        string periodHours1 = "08:00-12:00", periodHours2 = "13:00-18:00", periodHours3 = "19:00-22:00";
+        bool periodOpen1, periodOpen2, periodOpen3;
+        bool reclaimMode;
+        bool reclaiming;
+        DateTime reclaimDeadline = DateTime.MinValue;
+        bool reclaimNotifiedShown;
+        string reclaimPeriodLabel = "";
 
         public static QueueForm Current { get { return instance; } }
 
@@ -247,7 +300,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(560), P(520));
+            ClientSize = new Size(P(560), P(590));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -335,24 +388,47 @@ namespace DshLauncher
             txtCode = UiKit.LineInput(this, sc, 172, 210, 150, 30);
             txtCode.CharacterCasing = CharacterCasing.Upper;
 
-            btnJoin = UiKit.Primary("加入排队", sc, 20, 254, 140, 32);
+            // v2 时段选择：三个独立时段（p1 上午 / p2 下午 / p3 晚间），状态来自 status.snapshot.periods
+            btnP1 = MakeBtn("上午", 0, 0, 160);
+            btnP2 = MakeBtn("下午", 0, 0, 160);
+            btnP3 = MakeBtn("晚间", 0, 0, 160);
+            btnP1.Location = new Point(P(20), P(250));
+            btnP2.Location = new Point(P(193), P(250));
+            btnP3.Location = new Point(P(366), P(250));
+            btnP1.Size = new Size(P(160), P(32));
+            btnP2.Size = new Size(P(160), P(32));
+            btnP3.Size = new Size(P(160), P(32));
+            btnP1.Click += (o, e) => PickPeriod(RemoteQueue.PeriodP1);
+            btnP2.Click += (o, e) => PickPeriod(RemoteQueue.PeriodP2);
+            btnP3.Click += (o, e) => PickPeriod(RemoteQueue.PeriodP3);
+            Controls.Add(btnP1);
+            Controls.Add(btnP2);
+            Controls.Add(btnP3);
+
+            btnJoin = UiKit.Primary("加入排队", sc, 20, 296, 140, 32);
             btnJoin.Click += (o, e) => DoJoin();
             Controls.Add(btnJoin);
 
-            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 254, 170, 32);
+            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 296, 170, 32);
             btnRespond.Enabled = false;
             btnRespond.Click += (o, e) => DoRespond();
             Controls.Add(btnRespond);
 
-            btnLeave = UiKit.Ghost("取消排队", sc, 350, 254, 100, 32);
+            btnLeave = UiKit.Ghost("取消排队", sc, 350, 296, 100, 32);
             btnLeave.Enabled = false;
             btnLeave.Click += (o, e) => DoLeave();
             Controls.Add(btnLeave);
 
+            btnReclaim = UiKit.Primary("恢复原位置", sc, 170, 296, 170, 32);
+            btnReclaim.Enabled = false;
+            btnReclaim.Visible = false;
+            btnReclaim.Click += (o, e) => DoReclaim();
+            Controls.Add(btnReclaim);
+
             lblHint = new Label();
             lblHint.AutoSize = false;
             lblHint.Size = new Size(P(520), P(22));
-            lblHint.Location = new Point(P(20), P(298));
+            lblHint.Location = new Point(P(20), P(340));
             lblHint.ForeColor = Ui.Red;
             lblHint.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblHint.Text = "";
@@ -360,7 +436,7 @@ namespace DshLauncher
             Controls.Add(lblHint);
 
             // 日志区：白底发丝线框
-            FramePanel logFrame = UiKit.Frame(this, sc, 20, 326, 520, 130, Color.White);
+            FramePanel logFrame = UiKit.Frame(this, sc, 20, 368, 520, 130, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -374,14 +450,14 @@ namespace DshLauncher
             txtLog.Size = new Size(P(498), P(112));
             logFrame.Controls.Add(txtLog);
 
-            btnClose = UiKit.Ghost("关闭", sc, 450, 472, 90, 30);
+            btnClose = UiKit.Ghost("关闭", sc, 450, 512, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
 #if ADMIN_BUILD
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
-                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 472, 110, 30);
+                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 512, 110, 30);
                 btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(this); };
                 Controls.Add(btnAdmin);
             }
@@ -427,16 +503,112 @@ namespace DshLauncher
             txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine);
         }
 
+        void PickPeriod(string id)
+        {
+            selectedPeriod = id;
+            periodPickedByUser = true;
+            ApplyPeriodButtons();
+        }
+
+        static bool DictBool(Dictionary<string, object> o, string key, bool def)
+        {
+            if (o == null || !o.ContainsKey(key) || o[key] == null) return def;
+            if (o[key] is bool) return (bool)o[key];
+            string s = Convert.ToString(o[key]);
+            if (s == "True" || s == "true") return true;
+            if (s == "False" || s == "false") return false;
+            return def;
+        }
+
+        static Dictionary<string, object> SubDict(Dictionary<string, object> o, string key)
+        {
+            if (o == null || !o.ContainsKey(key) || o[key] == null) return null;
+            return o[key] as Dictionary<string, object>;
+        }
+
+        // 读取 status 返回的 snapshot.periods；缺失时回退写死 p1/p2/p3
+        void ApplyPeriods(Dictionary<string, object> snapshot)
+        {
+            string act = "";
+            bool foundAny = false;
+            if (snapshot != null && snapshot.ContainsKey("activePeriod") && snapshot["activePeriod"] != null)
+            {
+                Dictionary<string, object> actD = snapshot["activePeriod"] as Dictionary<string, object>;
+                if (actD != null) act = RemoteQueue.Str(actD, "id", "");
+                else act = Convert.ToString(snapshot["activePeriod"]);
+            }
+            if (snapshot != null)
+            {
+                object periodsRaw = snapshot.ContainsKey("periods") ? snapshot["periods"] : null;
+                System.Collections.IEnumerable en = periodsRaw as System.Collections.IEnumerable;
+                if (en != null)
+                {
+                    foreach (object item in en)
+                    {
+                        Dictionary<string, object> pd = item as Dictionary<string, object>;
+                        if (pd == null) continue;
+                        string id = RemoteQueue.Str(pd, "id", "");
+                        string name = RemoteQueue.Str(pd, "name", RemoteQueue.PeriodName(id));
+                        string hours = RemoteQueue.Str(pd, "start", "") + "-" + RemoteQueue.Str(pd, "end", "");
+                        bool open = DictBool(pd, "open", false);
+                        bool isActive = DictBool(pd, "active", false);
+                        if (isActive && act == "") act = id;
+                        ApplyPeriodInfo(id, name, hours, open);
+                        foundAny = true;
+                    }
+                }
+            }
+            if (!foundAny)
+            {
+                ApplyPeriodInfo(RemoteQueue.PeriodP1, "上午", "08:00-12:00", false);
+                ApplyPeriodInfo(RemoteQueue.PeriodP2, "下午", "13:00-18:00", false);
+                ApplyPeriodInfo(RemoteQueue.PeriodP3, "晚间", "19:00-22:00", false);
+                act = RemoteQueue.PeriodP1;
+            }
+            activePeriod = act;
+            if (!periodPickedByUser && act != "")
+                selectedPeriod = act;
+            ApplyPeriodButtons();
+        }
+
+        void ApplyPeriodInfo(string id, string name, string hours, bool open)
+        {
+            if (id == RemoteQueue.PeriodP1) { periodName1 = name; periodHours1 = hours; periodOpen1 = open; }
+            else if (id == RemoteQueue.PeriodP2) { periodName2 = name; periodHours2 = hours; periodOpen2 = open; }
+            else if (id == RemoteQueue.PeriodP3) { periodName3 = name; periodHours3 = hours; periodOpen3 = open; }
+        }
+
+        void ApplyPeriodButtons()
+        {
+            StylePeriodButton(btnP1, periodName1, periodHours1, periodOpen1, RemoteQueue.PeriodP1 == selectedPeriod);
+            StylePeriodButton(btnP2, periodName2, periodHours2, periodOpen2, RemoteQueue.PeriodP2 == selectedPeriod);
+            StylePeriodButton(btnP3, periodName3, periodHours3, periodOpen3, RemoteQueue.PeriodP3 == selectedPeriod);
+            bool busy = !string.IsNullOrEmpty(ticket) || reclaimMode;
+            btnP1.Enabled = !busy;
+            btnP2.Enabled = !busy;
+            btnP3.Enabled = !busy;
+        }
+
+        void StylePeriodButton(Button b, string name, string hours, bool open, bool selected)
+        {
+            if (b == null) return;
+            b.Text = name + " " + hours + "\r\n" + (open ? "● 开放中" : "○ 未开放") + (selected ? "  [已选]" : "");
+            b.BackColor = selected ? Color.FromArgb(0xE8, 0xF1, 0xFF) : Ui.Page;
+            b.ForeColor = selected ? Ui.Blue : (open ? Ui.Green : Ui.Grey);
+            b.FlatAppearance.BorderColor = selected ? Ui.Blue : Ui.BtnBorder;
+        }
+
         void DoJoin()
         {
             string name = txtName.Text.Trim();
             string code = txtCode.Text.Trim().ToUpper();
+            string period = selectedPeriod;
             Ini.Set("queue_name", name);
             btnJoin.Enabled = false;
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Join(name, code, out err);
+                Dictionary<string, object> o = RemoteQueue.Join(name, code, period, out err);
                 BeginInvoke(new Action(() =>
                 {
                     btnJoin.Enabled = true;
@@ -453,6 +625,7 @@ namespace DshLauncher
                         string msg = "加入失败";
                         if (e2 == "invalid_priority_code") msg = "插队码无效或已被使用";
                         else if (e2 == "queue_full") msg = "队列已满（最多 " + RemoteQueue.Int(o, "maxQueue", 500) + " 人），请稍后再试";
+                        else if (e2 == "invalid_period") msg = "所选时段无效，请重新选择时段";
                         else if (e2 != "") msg = "加入失败：" + e2;
                         lblHint.ForeColor = Ui.Red;
                         lblHint.Text = msg;
@@ -462,9 +635,17 @@ namespace DshLauncher
                     ticket = RemoteQueue.Str(o, "ticket", "");
                     priorityTicket = RemoteQueue.Str(o, "priority", "") == "True";
                     string used = RemoteQueue.Str(o, "priorityUsed", "");
+                    string pj = RemoteQueue.Str(o, "period", "");
+                    if (pj != "") selectedPeriod = pj;
+                    reclaimMode = false;
+                    reclaiming = false;
+                    reclaimDeadline = DateTime.MinValue;
                     lastState = "";
                     deadline = DateTime.MinValue;
                     RemoteQueue.SetNotified(false);
+                    btnReclaim.Visible = false;
+                    btnReclaim.Enabled = false;
+                    btnRespond.Visible = true;
                     if (priorityTicket)
                     {
                         AppendLog("已使用插队码加入排队，票据 " + ticket + "（付费优先）");
@@ -496,13 +677,16 @@ namespace DshLauncher
                     RemoteQueue.SetNotified(false);
                     lastState = "";
                     priorityTicket = false;
+                    ClearReclaimUi();
                     lblBig.Text = "未在排队";
                     lblBig.ForeColor = Ui.Blue;
                     lblPos.Text = "已取消排队。";
                     lblHint.Text = "";
                     btnRespond.Enabled = false;
+                    btnRespond.Visible = true;
                     btnLeave.Enabled = false;
                     btnJoin.Enabled = true;
+                    ApplyPeriodButtons();
                     AppendLog("已取消排队");
                 }));
             });
@@ -538,10 +722,84 @@ namespace DshLauncher
             t.Start();
         }
 
+        void DoReclaim()
+        {
+            if (string.IsNullOrEmpty(ticket) || reclaiming) return;
+            string tk = ticket;
+            reclaiming = true;
+            btnReclaim.Enabled = false;
+            lblHint.ForeColor = Ui.Sub;
+            lblHint.Text = "正在恢复原位置…";
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Reclaim(tk, out err);
+                BeginInvoke(new Action(() =>
+                {
+                    reclaiming = false;
+                    if (o == null)
+                    {
+                        btnReclaim.Enabled = true;
+                        lblHint.ForeColor = Ui.Red;
+                        lblHint.Text = "恢复失败：" + err;
+                        AppendLog("恢复原位置失败：" + err);
+                        return;
+                    }
+                    string e2 = RemoteQueue.Str(o, "error", "");
+                    if (RemoteQueue.Str(o, "ok", "") != "True")
+                    {
+                        string msg = "恢复失败";
+                        if (e2 == "reclaim_expired") msg = "恢复窗口已过期，请重新排队";
+                        else if (e2 == "reclaim_used") msg = "该票已使用过恢复机会，请重新排队";
+                        else if (e2 == "reclaim_not_skipped") msg = "当前状态不可恢复（未被跳过）";
+                        else if (e2 == "reclaim_not_found") msg = "未找到可恢复的票据";
+                        else if (e2 != "") msg = "恢复失败：" + e2;
+                        lblHint.ForeColor = Ui.Red;
+                        lblHint.Text = msg;
+                        AppendLog(msg);
+                        if (e2 == "reclaim_expired" || e2 == "reclaim_used" || e2 == "reclaim_not_found")
+                        {
+                            // 不可恢复：清票回可重新排队状态
+                            ticket = "";
+                            ClearReclaimUi();
+                            reclaimNotifiedShown = false;
+                            RemoteQueue.SetTicket("");
+                            RemoteQueue.SetNotified(false);
+                            lblBig.Text = "未在排队";
+                            lblBig.ForeColor = Ui.Blue;
+                            lblPos.Text = "可重新排队。";
+                            btnLeave.Enabled = false;
+                            btnJoin.Enabled = true;
+                            lastState = "";
+                            ApplyPeriodButtons();
+                        }
+                        return;
+                    }
+                    // 恢复成功：重新进入排队
+                    ticket = RemoteQueue.Str(o, "ticket", tk);
+                    string pj = RemoteQueue.Str(o, "period", "");
+                    if (pj != "") selectedPeriod = pj;
+                    int pos = RemoteQueue.Int(o, "position", 0);
+                    ClearReclaimUi();
+                    reclaimNotifiedShown = false;
+                    lastState = "";
+                    deadline = DateTime.MinValue;
+                    RemoteQueue.SetNotified(false);
+                    lblHint.ForeColor = Ui.Green;
+                    lblHint.Text = "已恢复原位置，排队位置第 " + pos + " 位";
+                    AppendLog("已恢复原位置，位置第 " + pos + " 位");
+                    PollTick();
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
         void PollTick()
         {
             if (polling) { UpdateCountdown(); return; }
             if (string.IsNullOrEmpty(ticket)) { UpdateCountdown(); return; }
+            if (reclaiming) { UpdateCountdown(); return; }
             polling = true;
             string tk = ticket;
             Thread t = new Thread(() =>
@@ -564,33 +822,103 @@ namespace DshLauncher
             t.Start();
         }
 
+        void ClearReclaimUi()
+        {
+            reclaimMode = false;
+            reclaiming = false;
+            reclaimDeadline = DateTime.MinValue;
+            if (btnReclaim != null) { btnReclaim.Visible = false; btnReclaim.Enabled = false; }
+            if (btnRespond != null) btnRespond.Visible = true;
+        }
+
         void ApplyStatus(Dictionary<string, object> o)
         {
+            ApplyPeriods(SubDict(o, "snapshot"));
             string st = RemoteQueue.Str(o, "state", "");
             bool found = RemoteQueue.Str(o, "found", "") == "True";
             bool notifyOn = RemoteQueue.Str(o, "notifyEnabled", "True") != "False";
+
+            // v2：未响应被移出队列但可恢复原位置（skipped + reclaim.eligible）
+            if (!found && st == "skipped")
+            {
+                Dictionary<string, object> rc = SubDict(o, "reclaim");
+                bool eligible = rc != null && DictBool(rc, "eligible", false);
+                if (eligible)
+                {
+                    DateTime now = DateTime.Now;
+                    long secLeft = -1;
+                    if (rc.ContainsKey("secondsLeft") && rc["secondsLeft"] != null)
+                    { try { secLeft = Convert.ToInt64(rc["secondsLeft"]); } catch { secLeft = -1; } }
+                    if (secLeft < 0)
+                    {
+                        long ddl = 0;
+                        if (rc.ContainsKey("deadline") && rc["deadline"] != null)
+                        { try { ddl = Convert.ToInt64(rc["deadline"]); } catch { ddl = 0; } }
+                        secLeft = ddl > 0 ? Math.Max(0, (long)((ddl - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000)) : 0;
+                    }
+                    // 每次轮询用服务端 secondsLeft 校准本地倒计时
+                    reclaimDeadline = now.AddSeconds(secLeft);
+                    bool wasMode = reclaimMode;
+                    reclaimMode = true;
+                    string pj = RemoteQueue.Str(rc, "period", "");
+                    string pn = RemoteQueue.Str(rc, "periodName", "");
+                    if (pn == "" && pj != "") pn = RemoteQueue.PeriodName(pj);
+                    lblBig.Text = "因未响应被移出队列";
+                    lblBig.ForeColor = Ui.Red;
+                    reclaimPeriodLabel = pn != "" ? pn + "时段 · " : "";
+                    lblPos.Text = reclaimPeriodLabel + "原位置保留，5 分钟内可恢复（剩 " + Math.Max(0, secLeft) + " 秒），超时后需重新排队。";
+                    lblHint.ForeColor = Ui.Red;
+                    lblHint.Text = "倒计时结束将自动清除票据，可重新点「加入排队」。";
+                    btnRespond.Visible = false;
+                    btnRespond.Enabled = false;
+                    btnReclaim.Visible = true;
+                    btnReclaim.Enabled = !reclaiming;
+                    btnReclaim.Text = "恢复原位置（剩 " + Math.Max(0, (int)secLeft) + "s）";
+                    btnLeave.Enabled = true;
+                    btnJoin.Enabled = true;
+                    ApplyPeriodButtons();
+                    if (!wasMode || lastState != "skipped")
+                    {
+                        AppendLog("因未响应被移出队列，原位置保留 " + Math.Max(0, secLeft) + " 秒，可点「恢复原位置」");
+                        if (!reclaimNotifiedShown)
+                        {
+                            reclaimNotifiedShown = true;
+                            Reminder.Popup(this, "未响应提醒", "你因为未响应被移出队列，5 分钟内可点恢复原位置");
+                        }
+                    }
+                    lastState = "skipped";
+                    return;
+                }
+            }
+
             if (!found || st == "done" || st == "skipped" || st == "left")
             {
                 if (st == "skipped")
                 {
                     AppendLog("超时未响应，已自动跳过（可重新排队）");
                     lblHint.ForeColor = Ui.Red;
-                    lblHint.Text = "超时未响应，已自动跳过。可重新点「加入排队」。";
+                    lblHint.Text = "已移出队列（恢复窗口已结束或已使用）。可重新点「加入排队」。";
                 }
                 else if (st == "done") AppendLog("本次远程操作已完成");
                 lblBig.Text = "未在排队";
                 lblBig.ForeColor = Ui.Blue;
-                lblPos.Text = "排队已结束。";
+                lblPos.Text = st == "skipped" ? "可重新排队。" : "排队已结束。";
                 btnRespond.Enabled = false;
+                btnRespond.Visible = true;
                 btnLeave.Enabled = false;
                 btnJoin.Enabled = true;
+                ClearReclaimUi();
+                reclaimNotifiedShown = false;
                 RemoteQueue.SetTicket("");
                 RemoteQueue.SetNotified(false);
                 ticket = "";
                 lastState = "";
                 priorityTicket = false;
+                ApplyPeriodButtons();
                 return;
             }
+            if (reclaimMode) ClearReclaimUi();
+            reclaimNotifiedShown = false;
             int pos = RemoteQueue.Int(o, "position", 0);
             int ahead = RemoteQueue.Int(o, "ahead", 0);
             int waitN = RemoteQueue.Int(o, "waitingCount", 0);
@@ -653,6 +981,37 @@ namespace DshLauncher
 
         void UpdateCountdown()
         {
+            if (reclaimMode)
+            {
+                int left = Math.Max(0, (int)Math.Ceiling((reclaimDeadline - DateTime.Now).TotalSeconds));
+                if (left > 0)
+                {
+                    btnReclaim.Text = "恢复原位置（剩 " + left + "s）";
+                    lblPos.Text = reclaimPeriodLabel + "原位置保留，5 分钟内可恢复（剩 " + left + " 秒），超时后需重新排队。";
+                }
+                else
+                {
+                    // 倒计时结束：自动清票，显示可重新排队
+                    ClearReclaimUi();
+                    reclaimNotifiedShown = false;
+                    ticket = "";
+                    lastState = "";
+                    RemoteQueue.SetTicket("");
+                    RemoteQueue.SetNotified(false);
+                    lblBig.Text = "未在排队";
+                    lblBig.ForeColor = Ui.Blue;
+                    lblPos.Text = "恢复窗口已结束，可重新点「加入排队」。";
+                    lblHint.ForeColor = Ui.Red;
+                    lblHint.Text = "倒计时结束，票据已清除。可重新排队。";
+                    btnLeave.Enabled = false;
+                    btnRespond.Enabled = false;
+                    btnRespond.Visible = true;
+                    btnJoin.Enabled = true;
+                    ApplyPeriodButtons();
+                    AppendLog("恢复倒计时结束，已清除票据");
+                }
+                return;
+            }
             if (deadline == DateTime.MinValue) return;
             if (lastState != "offered") return;
             int rem = Math.Max(0, (int)(deadline - DateTime.Now).TotalSeconds);
