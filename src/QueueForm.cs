@@ -131,9 +131,9 @@ namespace DshLauncher
 
 #if ADMIN_BUILD
         // 群主端管理窗（不打开网页）：内嵌管理界面，走 /api/admin/*
-        public static void OpenAdmin()
+        public static void OpenAdmin(IWin32Window owner)
         {
-            AdminForm.ShowSingleton();
+            AdminForm.ShowSingleton(owner);
         }
 
         // 管理员 token：launcher.ini 的 queue_admin_token 可选，否则用本机构建内嵌的 BuildConfig.AdminToken
@@ -228,7 +228,7 @@ namespace DshLauncher
             {
                 if (instance != null && !instance.IsDisposed)
                 {
-                    instance.WindowState = FormWindowState.Normal;
+                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
                     instance.Activate();
                     return;
                 }
@@ -250,7 +250,6 @@ namespace DshLauncher
             ClientSize = new Size(P(560), P(520));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
-            TopMost = true;
             DoubleBuffered = true;
             UiKit.ApplyIcon(this, UiKit.Skin());
 
@@ -383,7 +382,7 @@ namespace DshLauncher
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
                 Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 472, 110, 30);
-                btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(); };
+                btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(this); };
                 Controls.Add(btnAdmin);
             }
 #endif
@@ -524,8 +523,8 @@ namespace DshLauncher
                 {
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
-                        AppendLog("已响应，已通过 QQ 通知群主，等待群主复核确认接入");
-                        lblHint.Text = "已响应！请 QQ 私信群主，并提供截图验证；群主确认后远程师傅马上接入。";
+                        AppendLog("已响应，请立即 QQ 私聊群主，不要加好友，发远程码");
+                        lblHint.Text = "请立即 QQ 私聊群主，不要加好友，发远程码";
                         lblHint.ForeColor = Ui.Green;
                     }
                     else
@@ -627,7 +626,7 @@ namespace DshLauncher
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
-                    st == "responded" ? "请 QQ 私信群主，并提供截图验证；请在 " + rem + " 秒内保持在线。" :
+                    st == "responded" ? "请立即 QQ 私聊群主，不要加好友，发远程码；请在 " + rem + " 秒内保持在线。" :
                     turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;

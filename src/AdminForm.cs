@@ -36,17 +36,22 @@ namespace DshLauncher
         string curState = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
 
-        public static void ShowSingleton()
+        static readonly object Gate = new object();
+
+        public static void ShowSingleton(IWin32Window owner)
         {
-            if (instance != null && !instance.IsDisposed)
+            lock (Gate)
             {
-                instance.WindowState = FormWindowState.Normal;
-                instance.Activate();
-                instance.BringToFront();
-                return;
+                if (instance != null && !instance.IsDisposed)
+                {
+                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
+                    instance.Activate();
+                    return;
+                }
+                instance = new AdminForm();
             }
-            instance = new AdminForm();
-            instance.Show();
+            if (owner != null) instance.Show(owner);
+            else instance.Show();
         }
 
         public AdminForm()
@@ -57,11 +62,10 @@ namespace DshLauncher
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(P(740), P(600));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
-            TopMost = true;
             DoubleBuffered = true;
             UiKit.ApplyIcon(this, UiKit.Skin());
 
@@ -213,7 +217,7 @@ namespace DshLauncher
             tick.Tick += (o, e) => { PollOnce(); };
             tick.Start();
             Shown += (o, e) => { AppendLog("已连接排队服务"); PollOnce(); };
-            FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } if (instance == this) instance = null; };
+            FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } lock (Gate) { if (instance == this) instance = null; } };
         }
 
         void AppendLog(string s)

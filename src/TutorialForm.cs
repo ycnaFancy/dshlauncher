@@ -155,34 +155,28 @@ namespace DshLauncher
     internal sealed class TutorialForm : Form
     {
         // 返回是否已 Star，并带出登录名与失败原因（供解锁门显示）。
-        // 先按本机 git 凭据里的 token 校验；若凭据账号没 Star（浏览器登录了另一个账号），再按用户名查公开 Star 列表。
-        static bool StarUnlocked(string username, out string login, out string detail)
+        // 只用本机 GitHub 凭据里的 token 向 GitHub 校验 /user/starred/{repo}（204=已 Star）；
+        // 不接受填写的用户名，也不查公开 Star 列表（填别人的名字就能解锁）。
+        static bool StarUnlocked(out string login, out string detail)
         {
             login = "";
             detail = "";
             string token = GitHub.DetectLocalToken();
+            if (string.IsNullOrEmpty(token))
+            {
+                detail = "未检测到本机 GitHub 登录态。请在本机 git 登录 GitHub（git config --global credential.helper manager 后执行 git credential fill），再点「我点过 Star 了，检查」";
+                return false;
+            }
             string err;
-            if (!string.IsNullOrEmpty(token))
+            if (GitHub.CheckStar(token, GitHub.Repo, out err))
             {
-                if (GitHub.CheckStar(token, GitHub.Repo, out err))
-                {
-                    login = GitHub.GetLogin(token, out err);
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(err)) detail = err;
-                string tokLogin = GitHub.GetLogin(token, out err);
-                if (!string.IsNullOrEmpty(tokLogin))
-                    detail = "本机 GitHub 凭据（" + tokLogin + "）未 Star 该仓库";
+                login = GitHub.GetLogin(token, out err);
+                return true;
             }
-            string user = (username ?? "").Trim();
-            if (user.StartsWith("@")) user = user.Substring(1);
-            if (user.Length > 0)
-            {
-                if (GitHub.CheckUserStar(user, GitHub.Repo, out err)) { login = user; return true; }
-                if (!string.IsNullOrEmpty(err)) detail = detail.Length > 0 ? detail + "；" + err : err;
-                else if (detail.Length == 0) detail = "账号 " + user + " 尚未 Star 该仓库";
-            }
-            if (detail.Length == 0) detail = "未检测到 Star。若点过 Star，请在下方填你在浏览器里登录的 GitHub 用户名，再点「我点过 Star 了，检查」。";
+            if (!string.IsNullOrEmpty(err)) detail = err;
+            string tokLogin = GitHub.GetLogin(token, out err);
+            if (!string.IsNullOrEmpty(tokLogin)) detail = "本机 GitHub 凭据（" + tokLogin + "）未 Star 该仓库";
+            if (detail.Length == 0) detail = "本机 GitHub 凭据尚未 Star 该仓库，点「打开 GitHub 点 Star」后再试。";
             return false;
         }
 
@@ -215,8 +209,26 @@ namespace DshLauncher
         bool unlocked;
         FramePanel card;
         FramePanel gate;
-        TextBox txtGhUser;
         Label lblGateStatus;
+
+        static TutorialForm instance;
+        static readonly object Gate = new object();
+
+        // 单例、非模态：主窗为 owner；已打开则重新激活，不重复建窗、不置顶。
+        public static void ShowSingleton(IWin32Window owner)
+        {
+            lock (Gate)
+            {
+                if (instance != null && !instance.IsDisposed)
+                {
+                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
+                    instance.Activate();
+                    return;
+                }
+                instance = new TutorialForm();
+            }
+            instance.Show(owner);
+        }
         readonly List<Panel> navItems = new List<Panel>();
 
         public TutorialForm()
@@ -230,7 +242,7 @@ namespace DshLauncher
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.CenterParent;
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -242,7 +254,11 @@ namespace DshLauncher
             SelectStep(0);
             RefreshLock();
             if (!unlocked) StartStarWatch();
-            FormClosed += (o, e) => { if (starTimer != null) { starTimer.Stop(); starTimer.Dispose(); } };
+            FormClosed += (o, e) =>
+            {
+                if (starTimer != null) { starTimer.Stop(); starTimer.Dispose(); }
+                lock (Gate) { if (instance == this) instance = null; }
+            };
         }
 
         void BuildUi()
@@ -749,7 +765,7 @@ namespace DshLauncher
 
             Label s = new Label();
             s.AutoSize = false;
-            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，点完回到这里会自动检测并解锁全部 6 步教程与安装包导出。";
+            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，点完回到这里会自动检测并解锁全部 6 步教程与安装包导出（需本机已登录 GitHub git 凭据）。";
             s.Font = new Font("Microsoft YaHei UI", 10.5f);
             s.ForeColor = Ui.Grey;
             s.Location = new Point(P(32), P(100));
@@ -781,42 +797,33 @@ namespace DshLauncher
 
             Label up = new Label();
             up.AutoSize = false;
-            up.Text = "填你的 GitHub 用户名（浏览器里点了 Star 的账号），按公开 Star 列表校验：";
-            up.Font = new Font("Microsoft YaHei UI", 9f);
-            up.ForeColor = Ui.Sub;
+            up.Text = "解锁方式：本机 git 已登录 GitHub，且该账号已给仓库点 Star。";
+            up.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            up.ForeColor = Ui.Ink;
             up.Location = new Point(P(32), P(310));
-            up.Size = new Size(P(816), P(22));
+            up.Size = new Size(P(816), P(24));
             gate.Controls.Add(up);
-
-            txtGhUser = UiKit.LineInput(gate, sc, 32, 340, 260, 34);
-            txtGhUser.Text = GitHub.Login ?? "";
 
             Label tip = new Label();
             tip.AutoSize = false;
-            tip.Text = "请填你在浏览器里点了 Star 的那个 GitHub 用户名（可写登录名，不是邮箱）；解锁状态每次打开窗口都会实时校验，取消 Star 后会重新上锁。";
+            tip.Text = "检测使用本机 Windows 凭据管理器里的 GitHub 登录态（不弹登录框、不查公开列表、不保存密码）。解锁状态每次打开窗口都会实时校验，取消 Star 后会重新上锁。";
             tip.Font = new Font("Microsoft YaHei UI", 9f);
             tip.ForeColor = Ui.Sub;
-            tip.Location = new Point(P(32), P(400));
-            tip.Size = new Size(P(816), P(22));
+            tip.Location = new Point(P(32), P(340));
+            tip.Size = new Size(P(816), P(44));
             gate.Controls.Add(tip);
-        }
-
-        string GateUser()
-        {
-            string u = txtGhUser != null && txtGhUser.Text != null ? txtGhUser.Text.Trim() : "";
-            return u.Length > 0 ? u : GitHub.Login;
         }
 
         void RefreshLock()
         {
             string login;
             string detail;
-            bool ok = StarUnlocked(GateUser(), out login, out detail);
+            bool ok = StarUnlocked(out login, out detail);
             unlocked = ok;
             if (!ok && lblGateStatus != null)
             {
                 lblGateStatus.ForeColor = Ui.Sub;
-                lblGateStatus.Text = "尚未检测到 Star：" + detail + "。若你用的是另一个 GitHub 账号点的 Star，请在下方填那个用户名，再点「我点过 Star 了，检查」。";
+                lblGateStatus.Text = "尚未检测到 Star：" + detail + "。";
             }
             if (ok)
             {
@@ -844,7 +851,7 @@ namespace DshLauncher
             catch { }
             try { Clipboard.SetText(url); } catch { }
             lblGateStatus.ForeColor = Ui.Sub;
-            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。登录 GitHub 并点 Star，这里会自动检测；若浏览器登录的不是本机 git 账号，请在下方填你的 GitHub 用户名。";
+            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。用本机 git 已登录的 GitHub 账号点 Star，点完这里会自动检测。";
             StartStarWatch();
         }
 
@@ -863,8 +870,6 @@ namespace DshLauncher
 
         void CheckNow()
         {
-            string user = (txtGhUser.Text ?? "").Trim();
-            if (user.Length > 0) { try { Ini.Set(GitHub.KeyLogin, user); } catch { } }
             CheckStarTick();
         }
 
@@ -872,22 +877,12 @@ namespace DshLauncher
         {
             string login;
             string detail;
-            if (!StarUnlocked(GateUser(), out login, out detail))
+            if (!StarUnlocked(out login, out detail))
             {
-                if (detail.Contains("限流"))
-                {
-                    if (starTimer != null) starTimer.Stop();
-                    if (lblGateStatus != null)
-                    {
-                        lblGateStatus.ForeColor = Ui.Red;
-                        lblGateStatus.Text = detail + "。等恢复后再点「我点过 Star 了，检查」；在本机 git 登录 GitHub 后检测更快（5000 次/小时）。";
-                    }
-                    return;
-                }
                 if (lblGateStatus != null)
                 {
                     lblGateStatus.ForeColor = Ui.Sub;
-                    lblGateStatus.Text = "尚未检测到 Star：" + detail + "。若你用的是另一个 GitHub 账号点的 Star，请在下方填那个用户名，再点「我点过 Star 了，检查」。";
+                    lblGateStatus.Text = "尚未检测到 Star：" + detail + "。";
                 }
                 return;
             }
@@ -897,7 +892,7 @@ namespace DshLauncher
             MaybeThank(login);
         }
 
-        // 首次确认 Star 后弹一次感谢框（按登录名记一次，不重复打扰）
+        // 首次确认 Star 后弹一次感谢框（按登录名记一次，不重复打扰）。非模态单例，不挡教程窗。
         void MaybeThank(string login)
         {
             try
@@ -905,7 +900,7 @@ namespace DshLauncher
                 string key = string.IsNullOrEmpty(login) ? "?" : login.Trim().ToLowerInvariant();
                 if (string.Equals(Ini.Get("star_thanked", ""), key, StringComparison.OrdinalIgnoreCase)) return;
                 Ini.Set("star_thanked", key);
-                using (StarThanksForm f = new StarThanksForm(login)) f.ShowDialog(this);
+                StarThanksForm.ShowOnce(this, login);
             }
             catch { }
         }
@@ -914,6 +909,24 @@ namespace DshLauncher
     // Star 解锁后的感谢弹窗：明确提示「觉得不好用可以取消 Star」，只弹一次
     internal sealed class StarThanksForm : Form
     {
+        static StarThanksForm instance;
+        static readonly object Gate = new object();
+
+        // 非模态、单例、不置顶；owner 为教程窗，教程窗关闭时一起收起。
+        public static void ShowOnce(IWin32Window owner, string login)
+        {
+            lock (Gate)
+            {
+                if (instance != null && !instance.IsDisposed)
+                {
+                    instance.Close();
+                }
+                instance = new StarThanksForm(login);
+            }
+            if (owner != null) instance.Show(owner);
+            else instance.Show();
+        }
+
         public StarThanksForm(string login)
         {
             float sc = Dpi.Scale();
@@ -922,7 +935,7 @@ namespace DshLauncher
 
             Text = "谢谢你的 Star";
             AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -961,6 +974,8 @@ namespace DshLauncher
             Button ok = UiKit.Primary("进入教程", sc, 388, 190, 148, 36);
             ok.Click += (o, e) => Close();
             Controls.Add(ok);
+
+            FormClosed += (o, e) => { lock (Gate) { if (instance == this) instance = null; } };
         }
     }
 }
