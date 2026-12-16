@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.15.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.15.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.16.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.16.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.15";
+        public const string Ver = "v5.9.16";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1033,6 +1033,7 @@ namespace DshLauncher
         readonly RichTextBox boxLog;
         readonly Button btnStart;
         readonly Button btnKill;
+        readonly Button btnRestart;
         readonly Button btnSkin;
         readonly Button btnCheck;
         readonly Label lblUpd;
@@ -1178,6 +1179,9 @@ namespace DshLauncher
             btnKill.Cursor = Cursors.Hand;
             btnKill.Click += OnKill;
             Controls.Add(btnKill);
+            btnRestart = Ghost("重启", P(456), P(438), P(60), P(24));
+            btnRestart.Click += OnRestart;
+            Controls.Add(btnRestart);
 
             btnSkin = Ghost("换形象", P(110), P(438), P(74), P(24));
             btnSkin.Click += (o, e) => { skinNow = skinNow == "clawd" ? "deepy" : "clawd"; ApplySkinEverywhere(skinNow, true); };
@@ -1217,7 +1221,7 @@ namespace DshLauncher
             Controls.Add(lblUpd);
 
             // 底部按钮按实际字体测量宽高，避免系统文本放大 / 字体回退 / 高 DPI 下文字被裁切
-            Button[] rowBtns = new Button[] { btnStart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
+            Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
             int rowBottom = ClientSize.Height - P(12);
             int cx = P(20);
             int maxH = P(24);
@@ -1499,7 +1503,7 @@ namespace DshLauncher
                 finally
                 {
                     busy = false;
-                    if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; RefreshProcs(); })); } catch { } }
+                    if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; btnRestart.Enabled = true; RefreshProcs(); })); } catch { } }
                 }
             });
         }
@@ -1610,7 +1614,7 @@ namespace DshLauncher
         {
             if (busy) { Log.W("启动流程进行中，等它结束再更新", Log.KindBad); return; }
             busy = true;
-            if (!btnStart.IsDisposed) { btnStart.Enabled = false; btnKill.Enabled = false; btnCheck.Enabled = false; }
+            if (!btnStart.IsDisposed) { btnStart.Enabled = false; btnKill.Enabled = false; btnRestart.Enabled = false; btnCheck.Enabled = false; }
             SetUpd("下载中 0%", Ui.Blue);
             Log.W("开始下载 " + info.Version + "（" + Updater.SizeText(info.Size) + "）", Log.KindDim);
             Task.Run(() =>
@@ -1636,7 +1640,7 @@ namespace DshLauncher
                     busy = false;
                     UiPost(() =>
                     {
-                        btnStart.Enabled = true; btnKill.Enabled = true; btnCheck.Enabled = true;
+                        btnStart.Enabled = true; btnKill.Enabled = true; btnRestart.Enabled = true; btnCheck.Enabled = true;
                         MessageBox.Show(this, err, "更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     });
                     return;
@@ -1677,6 +1681,56 @@ namespace DshLauncher
             });
         }
 
+        void OnRestart(object sender, EventArgs e)
+        {
+            if (busy)
+            {
+                Log.W("上一次操作还在进行中", Log.KindBad);
+                return;
+            }
+            var r = MessageBox.Show(this,
+                "重启 DSH？" + Environment.NewLine + Environment.NewLine +
+                "会结束当前全部 DSH 进程再重新启动，未保存的会话内容会丢失。",
+                "重启 DSH", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (r != DialogResult.Yes) return;
+
+            busy = true;
+            btnStart.Enabled = false;
+            btnKill.Enabled = false;
+            btnRestart.Enabled = false;
+            startedAt = DateTime.Now;
+            SetState("重启中", Ui.Blue);
+            Log.W("=== 点击重启 DSH ===");
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (Cfg.DshExe == null) Cfg.DshExe = Procs.ResolveDsh();
+                    int before = Cfg.DshExe == null ? 0 : Procs.CountDsh();
+                    Log.W("重启：结束现有 DSH 进程（" + before + " 个）", Log.KindDim);
+                    Procs.KillDsh();
+                    Thread.Sleep(600);
+                    int gp = Procs.FindGuardPid(Process.GetCurrentProcess().Id);
+                    if (gp > 0) { Log.W("结束看门狗 pid=" + gp); Procs.KillGuard(); }
+                    int left = Cfg.DshExe == null ? 0 : Procs.CountDsh();
+                    if (left > 0)
+                    {
+                        Log.W("仍有 " + left + " 个 DSH 进程未退出，重启中止", Log.KindBad);
+                        Finish(false, "重启失败");
+                        return;
+                    }
+                    retryNoTakeover = false;
+                    DoLaunch();
+                }
+                catch (Exception ex)
+                {
+                    Log.W("重启出错：" + ex.Message, Log.KindBad);
+                    Finish(false, "重启失败");
+                }
+            });
+        }
+
         void OnStart(object sender, EventArgs e)
         {
             if (busy)
@@ -1703,7 +1757,7 @@ namespace DshLauncher
                 if (!lblTimeV.IsDisposed) { try { BeginInvoke(new Action(() => { lblTimeV.Text = sec.ToString("0.0") + "s"; })); } catch { } }
             }
             SetState(state, ok ? Ui.Green : Ui.Red);
-            if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; RefreshProcs(); })); } catch { } }
+            if (!btnStart.IsDisposed) { try { BeginInvoke(new Action(() => { btnStart.Enabled = true; btnKill.Enabled = true; btnRestart.Enabled = true; RefreshProcs(); })); } catch { } }
         }
 
         // 定位失败时让用户在 UI 线程自己选 DeepSeek Harness.exe。
