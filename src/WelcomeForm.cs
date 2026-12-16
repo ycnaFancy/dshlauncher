@@ -76,7 +76,7 @@ namespace DshLauncher
             MinimizeBox = false;
             ShowInTaskbar = false;
             BackColor = Ui.Page;
-            ClientSize = new Size(P(680), P(490));
+            ClientSize = new Size(P(680), P(612));
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
             UiKit.ApplyIcon(this, UiKit.Skin());
@@ -175,13 +175,31 @@ namespace DshLauncher
             btnClose.Click += BtnClose_Click;
 
             // v5.9.8：被 Windows 安全中心隔离后的恢复指引（欢迎页只负责提示，不自动改系统设置）
+            // 启动器重要性：为什么值得用启动器启动（v5.9.11）
+            FramePanel whyFrame = UiKit.Frame(this, sc, 20, 396, 640, 124, Color.FromArgb(0xEE, 0xF4, 0xFF));
+            whyFrame.BorderColor = Color.FromArgb(0xC7, 0xD8, 0xF2);
+            Label whyTitle = new Label();
+            whyTitle.Location = new Point(P(12), P(8));
+            whyTitle.Size = new Size(P(616), P(22));
+            whyTitle.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            whyTitle.ForeColor = Ui.Ink;
+            whyTitle.Text = "为什么值得用启动器启动";
+            whyFrame.Controls.Add(whyTitle);
+            Label whyText = new Label();
+            whyText.Location = new Point(P(12), P(32));
+            whyText.Size = new Size(P(616), P(84));
+            whyText.Font = new Font("Microsoft YaHei UI", 9f);
+            whyText.ForeColor = Color.FromArgb(0x2B, 0x3A, 0x55);
+            whyText.Text = "DSH 变慢不是因为它变重了：explorer 派生的进程启动三四秒后，会被 Windows 挪到能效核，速度掉到原来的 1/8.9。\r\n直接双击 DSH 要等 60–80 秒，走启动器只要 15–20 秒。\r\n插件装得越多，这段差距越明显——启动器就是用来抹平它的。";
+            whyFrame.Controls.Add(whyText);
+
             Panel rule2 = new Panel();
-            rule2.Location = new Point(P(20), P(404));
+            rule2.Location = new Point(P(20), P(528));
             rule2.Size = new Size(P(640), 1);
             rule2.BackColor = Ui.Hair;
             Controls.Add(rule2);
 
-            FramePanel warnFrame = UiKit.Frame(this, sc, 20, 414, 640, 62, Color.FromArgb(0xFF, 0xF7, 0xE6));
+            FramePanel warnFrame = UiKit.Frame(this, sc, 20, 538, 640, 62, Color.FromArgb(0xFF, 0xF7, 0xE6));
             warnFrame.BorderColor = Color.FromArgb(0xE8, 0xD9, 0xB7);
             Label warnText = new Label();
             warnText.Location = new Point(P(12), P(8));

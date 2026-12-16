@@ -894,6 +894,73 @@ namespace DshLauncher
             lblGateStatus.ForeColor = Ui.Green;
             lblGateStatus.Text = "已确认 Star，正在解锁教程…";
             RefreshLock();
+            MaybeThank(login);
+        }
+
+        // 首次确认 Star 后弹一次感谢框（按登录名记一次，不重复打扰）
+        void MaybeThank(string login)
+        {
+            try
+            {
+                string key = string.IsNullOrEmpty(login) ? "?" : login.Trim().ToLowerInvariant();
+                if (string.Equals(Ini.Get("star_thanked", ""), key, StringComparison.OrdinalIgnoreCase)) return;
+                Ini.Set("star_thanked", key);
+                using (StarThanksForm f = new StarThanksForm(login)) f.ShowDialog(this);
+            }
+            catch { }
+        }
+    }
+
+    // Star 解锁后的感谢弹窗：明确提示「觉得不好用可以取消 Star」，只弹一次
+    internal sealed class StarThanksForm : Form
+    {
+        public StarThanksForm(string login)
+        {
+            float sc = Dpi.Scale();
+            if (sc <= 0f) sc = 1f;
+            Func<double, int> P = v => { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; };
+
+            Text = "谢谢你的 Star";
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ShowInTaskbar = false;
+            BackColor = Ui.Page;
+            Font = new Font("Microsoft YaHei UI", 10f);
+            DoubleBuffered = true;
+            ClientSize = new Size(P(560), P(240));
+            UiKit.ApplyIcon(this, UiKit.Skin());
+
+            Label title = new Label();
+            title.Text = "★ Star 已确认，教程已解锁";
+            title.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
+            title.ForeColor = Ui.Ink;
+            title.Location = new Point(P(28), P(24));
+            title.Size = new Size(P(504), P(34));
+            Controls.Add(title);
+
+            Label sub = new Label();
+            sub.Text = string.IsNullOrEmpty(login) ? "谢谢你的支持！" : "谢谢你的支持（" + login + "）！";
+            sub.Font = new Font("Microsoft YaHei UI", 9.5f);
+            sub.ForeColor = Ui.Sub;
+            sub.Location = new Point(P(28), P(62));
+            sub.Size = new Size(P(504), P(24));
+            Controls.Add(sub);
+
+            FramePanel box = UiKit.Frame(this, sc, 24, 96, 512, 78, Ui.BlueSoft);
+            Label note = new Label();
+            note.Text = "若感觉启动器没有很好用，可以在看完教程之后取消 Star。\r\n支持是自愿的，用完觉得不值，随时拿走这份 Star。";
+            note.Font = new Font("Microsoft YaHei UI", 10f);
+            note.ForeColor = Ui.Ink;
+            note.Location = new Point(P(14), P(12));
+            note.Size = new Size(P(484), P(54));
+            box.Controls.Add(note);
+
+            Button ok = UiKit.Primary("进入教程", sc, 388, 190, 148, 36);
+            ok.Click += (o, e) => Close();
+            Controls.Add(ok);
         }
     }
 }

@@ -272,7 +272,23 @@ namespace DshLauncher
                 int rem = 0;
                 if (cur.ContainsKey("remainingMs")) { try { rem = (int)(Convert.ToInt64(cur["remainingMs"]) / 1000); } catch { } }
                 string nm = RemoteQueue.Str(cur, "name", "");
-                lblCur.Text = "当前叫号：" + curTicket + (nm != "" ? "（" + nm + "）" : "") + " · " + stName + (rem > 0 && curState != "serving" ? (" · 剩余 " + rem + " 秒") : "");
+                string extra = "";
+                if (curState == "serving")
+                {
+                    long baseAt = 0;
+                    if (cur.ContainsKey("servingBaseAt")) { try { baseAt = Convert.ToInt64(cur["servingBaseAt"]); } catch { } }
+                    long lim = RemoteQueue.Int(cur, "servingLimitSeconds", 0);
+                    if (baseAt > 0)
+                    {
+                        long elapsed = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - baseAt);
+                        extra = " · 服务时长 " + FmtDur(elapsed) + (lim > 0 ? " / 上限 " + (lim / 60) + " 分钟" : "");
+                    }
+                }
+                else if (rem > 0)
+                {
+                    extra = " · 剩余 " + rem + " 秒";
+                }
+                lblCur.Text = "当前叫号：" + curTicket + (nm != "" ? "（" + nm + "）" : "") + " · " + stName + extra;
                 lblCur.ForeColor = curState == "responded" ? Color.FromArgb(0x9A, 0x6A, 0x00) : Ui.Ink;
             }
             else
@@ -309,6 +325,15 @@ namespace DshLauncher
                 lstCodes.Items.Add(RemoteQueue.Str(c, "code", "") + (used ? "  已用" : "  可用"));
             }
             lstCodes.EndUpdate();
+        }
+
+        static string FmtDur(long ms)
+        {
+            long s = Math.Max(0, ms / 1000);
+            long h = s / 3600, m = (s % 3600) / 60, ss = s % 60;
+            if (h > 0) return h + " 小时 " + m + " 分 " + ss + " 秒";
+            if (m > 0) return m + " 分 " + ss + " 秒";
+            return ss + " 秒";
         }
 
         static List<Dictionary<string, object>> ToList(Dictionary<string, object> o, string key)
