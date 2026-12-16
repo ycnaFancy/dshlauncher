@@ -272,6 +272,30 @@ namespace DshLauncher
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
+        // 服务端代查公开 Star 列表（用户无需本机装 git / 登录态）：
+        // POST <排队服务>/api/star/check {username, clientId}；ok=true 才解锁，且同一 GitHub 用户名全局只解锁一次。
+        // 返回 { ok, error, message, login }；网络失败 error 为 net_*。
+        public static Dictionary<string, object> ServerStarCheck(string username, out string error)
+        {
+            error = "";
+            string baseUrl = RemoteQueue.BaseUrl;
+            if (string.IsNullOrEmpty(baseUrl)) { error = "net_no_queue_base"; return null; }
+            int status = 0;
+            string payload = "{\"username\":" + RemoteQueue.Quote(username ?? "") + ",\"clientId\":" + RemoteQueue.Quote(RemoteQueue.ClientId) + "}";
+            try
+            {
+                string resp = Net.Request("POST", baseUrl + "/api/star/check", "application/json", payload, null, 15000, out status, true);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "net_bad_response_" + status; return null; }
+                return o;
+            }
+            catch (Exception ex)
+            {
+                error = "net_failed:" + ex.Message;
+                return null;
+            }
+        }
+
         public static string RepoUrl(string repo)
         {
             return "https://github.com/" + repo;
