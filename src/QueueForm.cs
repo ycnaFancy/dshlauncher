@@ -634,12 +634,19 @@ namespace DshLauncher
             btnP3.Enabled = !busy;
         }
 
+        bool PeriodIsOpenNow(string id)
+        {
+            if (id == RemoteQueue.PeriodP2) return periodOpen2;
+            if (id == RemoteQueue.PeriodP3) return periodOpen3;
+            return periodOpen1;
+        }
+
         void StylePeriodButton(Button b, string name, string hours, bool open, bool selected)
         {
             if (b == null) return;
-            b.Text = name + " " + hours + "\r\n" + (open ? "● 开放中" : "○ 未开放") + (selected ? "  [已选]" : "");
+            b.Text = name + " " + hours + "\r\n" + (open ? "● 叫号中" : "○ 可先排 · 到点叫号") + (selected ? "  [已选]" : "");
             b.BackColor = selected ? Color.FromArgb(0xE8, 0xF1, 0xFF) : Ui.Page;
-            b.ForeColor = selected ? Ui.Blue : (open ? Ui.Green : Ui.Grey);
+            b.ForeColor = selected ? Ui.Blue : (open ? Ui.Green : Ui.Sub);
             b.FlatAppearance.BorderColor = selected ? Ui.Blue : Ui.BtnBorder;
         }
 
@@ -1091,6 +1098,7 @@ namespace DshLauncher
             lblBig.ForeColor = prio ? Color.FromArgb(0x7B, 0x3F, 0xE4) : Ui.Blue;
             string waitTxt = "前面还有 " + ahead + " 人 · 等待队列共 " + waitN + " 人";
             if (!notifyOn) waitTxt += " · 师傅休息中，恢复后才叫号";
+            else if (!PeriodIsOpenNow(selectedPeriod)) waitTxt += " · 未到叫号时间，已排好，到点按序叫号。";
             else waitTxt += " · 排到后会提醒。";
             lblPos.Text = waitTxt;
             btnRespond.Enabled = false;

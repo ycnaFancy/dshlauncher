@@ -37,7 +37,7 @@ namespace DshLauncher
             bool open = RemoteQueue.Str(p, "open", "") == "True" || RemoteQueue.Str(p, "open", "") == "true";
             int wc = RemoteQueue.Int(p, "waitingCount", -1);
             if (wc < 0) wc = RemoteQueue.Int(p, "waiting", 0);
-            return name + (start != "" ? " " + start + "-" + end : "") + (open ? " ●开放" : " ○未开") + " · 等" + wc + (id == actId ? " [已选]" : "");
+            return name + (start != "" ? " " + start + "-" + end : "") + (open ? " ●叫号中" : " ○可先排") + " · 等" + wc + (id == actId ? " [已选]" : "");
         }
         void UpdatePeriodButtons()
         {
@@ -434,7 +434,7 @@ namespace DshLauncher
             bool open = RemoteQueue.Str(p, "open", "") == "True" || RemoteQueue.Str(p, "open", "") == "true";
             int wc = RemoteQueue.Int(p, "waitingCount", -1);
             if (wc < 0) wc = RemoteQueue.Int(p, "waiting", 0);
-            return name + " " + (start != "" || end != "" ? start + "-" + end + " " : "") + (open ? "开放中" : "未开放") +
+            return name + " " + (start != "" || end != "" ? start + "-" + end + " " : "") + (open ? "叫号中" : "可先排队（到点叫号）") +
                 (wc >= 0 ? " 等待" + wc + "人" : "");
         }
 

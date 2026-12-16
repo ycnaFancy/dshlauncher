@@ -154,29 +154,40 @@ namespace DshLauncher
     // 6 步文本教程 + 内嵌安装包导出。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
     internal sealed class TutorialForm : Form
     {
-        // 返回是否已 Star，并带出登录名与失败原因（供解锁门显示）。
-        // 只用本机 GitHub 凭据里的 token 向 GitHub 校验 /user/starred/{repo}（204=已 Star）；
-        // 不接受填写的用户名，也不查公开 Star 列表（填别人的名字就能解锁）。
-        static bool StarUnlocked(out string login, out string detail)
+        // 返回是否已解锁，并带出登录名与失败原因（供解锁门显示）。
+        // 用户只填 GitHub 用户名（本机无需装 git）；由排队服务端代查公开 Star 列表并登记：
+        // 同一 GitHub 用户名全局只解锁一次（服务端 state.starUnlocks 记录，换机器/换客户端不再放行）。
+        static bool StarUnlocked(string username, out string login, out string detail)
         {
             login = "";
             detail = "";
-            string token = GitHub.DetectLocalToken();
-            if (string.IsNullOrEmpty(token))
+            username = (username ?? "").Trim().TrimStart('@');
+            if (username.Length == 0)
             {
-                detail = "未检测到本机 GitHub 登录态。请在本机 git 登录 GitHub（git config --global credential.helper manager 后执行 git credential fill），再点「我点过 Star 了，检查」";
+                detail = "请先填写你的 GitHub 用户名（浏览器里点 Star 的账号）";
                 return false;
             }
             string err;
-            if (GitHub.CheckStar(token, GitHub.Repo, out err))
+            Dictionary<string, object> o = GitHub.ServerStarCheck(username, out err);
+            if (o == null)
             {
-                login = GitHub.GetLogin(token, out err);
+                detail = "校验服务连接失败（" + (string.IsNullOrEmpty(err) ? "无响应" : err) + "），请稍后重试";
+                return false;
+            }
+            if (Convert.ToString(o.ContainsKey("ok") ? o["ok"] : false) == "True")
+            {
+                login = Convert.ToString(o.ContainsKey("login") ? o["login"] : username);
                 return true;
             }
-            if (!string.IsNullOrEmpty(err)) detail = err;
-            string tokLogin = GitHub.GetLogin(token, out err);
-            if (!string.IsNullOrEmpty(tokLogin)) detail = "本机 GitHub 凭据（" + tokLogin + "）未 Star 该仓库";
-            if (detail.Length == 0) detail = "本机 GitHub 凭据尚未 Star 该仓库，点「打开 GitHub 点 Star」后再试。";
+            string code = Convert.ToString(o.ContainsKey("error") ? o["error"] : "");
+            string msg = Convert.ToString(o.ContainsKey("message") ? o["message"] : "");
+            if (code == "already_used") detail = string.IsNullOrEmpty(msg) ? "该 GitHub 用户名已经解锁过（每个用户名仅一次）" : msg;
+            else if (code == "not_starred") detail = string.IsNullOrEmpty(msg) ? ("账号 " + username + " 还没有给仓库点 Star") : msg;
+            else if (code == "not_found") detail = string.IsNullOrEmpty(msg) ? ("GitHub 用户「" + username + "」不存在") : msg;
+            else if (code == "invalid_username") detail = string.IsNullOrEmpty(msg) ? "GitHub 用户名格式不正确" : msg;
+            else if (code == "github_rate_limited") detail = "GitHub 查询繁忙，请稍等一分钟再试";
+            else if (code == "github_error") detail = "GitHub 查询失败，请稍后重试";
+            else detail = string.IsNullOrEmpty(msg) ? (string.IsNullOrEmpty(code) ? "校验失败" : code) : msg;
             return false;
         }
 
@@ -210,6 +221,8 @@ namespace DshLauncher
         FramePanel card;
         FramePanel gate;
         Label lblGateStatus;
+        TextBox txtGhUser;
+        Button btnCheck;
 
         static TutorialForm instance;
         static readonly object Gate = new object();
@@ -759,71 +772,81 @@ namespace DshLauncher
             t.Text = "教程内容需要 GitHub Star 解锁";
             t.Font = new Font("Microsoft YaHei UI", 17f, FontStyle.Bold);
             t.ForeColor = Ui.Ink;
-            t.Location = new Point(P(32), P(52));
+            t.Location = new Point(P(32), P(44));
             t.Size = new Size(P(816), P(40));
             gate.Controls.Add(t);
 
             Label s = new Label();
             s.AutoSize = false;
-            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，点完回到这里会自动检测并解锁全部 6 步教程与安装包导出（需本机已登录 GitHub git 凭据）。";
+            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，然后填上你的 GitHub 用户名，点「我点过 Star 了，检查」。\r\n本机不需要安装 git，也不需要在本机登录 GitHub。";
             s.Font = new Font("Microsoft YaHei UI", 10.5f);
             s.ForeColor = Ui.Grey;
-            s.Location = new Point(P(32), P(100));
+            s.Location = new Point(P(32), P(92));
             s.Size = new Size(P(816), P(56));
             gate.Controls.Add(s);
 
-            Button btnOpen = UiKit.Primary("打开 GitHub 点 Star", sc, 32, 174, 220, 40);
+            Button btnOpen = UiKit.Primary("打开 GitHub 点 Star", sc, 32, 160, 220, 40);
             btnOpen.Click += (o, e) => OpenRepoAndWatch();
             gate.Controls.Add(btnOpen);
 
-            Button btnCheck = UiKit.Ghost("我点过 Star 了，检查", sc, 264, 174, 190, 40);
+            Label up = new Label();
+            up.AutoSize = false;
+            up.Text = "填你的 GitHub 用户名（浏览器里点了 Star 的账号），由服务端校验公开 Star 列表：";
+            up.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            up.ForeColor = Ui.Ink;
+            up.Location = new Point(P(32), P(216));
+            up.Size = new Size(P(816), P(24));
+            gate.Controls.Add(up);
+
+            txtGhUser = UiKit.LineInput(gate, sc, 32, 244, 260, 34);
+            txtGhUser.Text = Ini.Get("github_user", GitHub.Login);
+            txtGhUser.MaxLength = 39;
+
+            btnCheck = UiKit.Ghost("我点过 Star 了，检查", sc, 304, 244, 190, 34);
             btnCheck.Click += (o, e) => CheckNow();
             gate.Controls.Add(btnCheck);
 
             lblGateStatus = new Label();
             lblGateStatus.AutoSize = false;
-            lblGateStatus.Text = "点「打开 GitHub 点 Star」后，这里会显示检测状态。";
+            lblGateStatus.Text = "点「打开 GitHub 点 Star」后，填上用户名再点「检查」。";
             lblGateStatus.Font = new Font("Microsoft YaHei UI", 9.5f);
             lblGateStatus.ForeColor = Ui.Sub;
-            lblGateStatus.Location = new Point(P(32), P(232));
+            lblGateStatus.Location = new Point(P(32), P(290));
             lblGateStatus.Size = new Size(P(816), P(44));
             gate.Controls.Add(lblGateStatus);
 
             Panel rule = new Panel();
-            rule.Location = new Point(P(32), P(292));
+            rule.Location = new Point(P(32), P(344));
             rule.Size = new Size(P(816), 1);
             rule.BackColor = Ui.Hair;
             gate.Controls.Add(rule);
 
-            Label up = new Label();
-            up.AutoSize = false;
-            up.Text = "解锁方式：本机 git 已登录 GitHub，且该账号已给仓库点 Star。";
-            up.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
-            up.ForeColor = Ui.Ink;
-            up.Location = new Point(P(32), P(310));
-            up.Size = new Size(P(816), P(24));
-            gate.Controls.Add(up);
-
             Label tip = new Label();
             tip.AutoSize = false;
-            tip.Text = "检测使用本机 Windows 凭据管理器里的 GitHub 登录态（不弹登录框、不查公开列表、不保存密码）。解锁状态每次打开窗口都会实时校验，取消 Star 后会重新上锁。";
+            tip.Text = "说明：一个 GitHub 用户名只能解锁一次（服务端全局记录，换电脑/重装也不重置）；请填写本人点了 Star 的账号。\r\n首次点「检查」通过后会记住用户名，之后自动放行。";
             tip.Font = new Font("Microsoft YaHei UI", 9f);
             tip.ForeColor = Ui.Sub;
-            tip.Location = new Point(P(32), P(340));
+            tip.Location = new Point(P(32), P(360));
             tip.Size = new Size(P(816), P(44));
             gate.Controls.Add(tip);
+        }
+
+        string GateUser()
+        {
+            if (txtGhUser != null && !string.IsNullOrEmpty(txtGhUser.Text.Trim())) return txtGhUser.Text.Trim().TrimStart('@');
+            return Ini.Get("github_user", "");
         }
 
         void RefreshLock()
         {
             string login;
             string detail;
-            bool ok = StarUnlocked(out login, out detail);
+            bool ok = StarUnlocked(GateUser(), out login, out detail);
             unlocked = ok;
             if (!ok && lblGateStatus != null)
             {
                 lblGateStatus.ForeColor = Ui.Sub;
-                lblGateStatus.Text = "尚未检测到 Star：" + detail + "。";
+                lblGateStatus.Text = "尚未解锁：" + detail + "。";
             }
             if (ok)
             {
@@ -831,7 +854,7 @@ namespace DshLauncher
                 gate.Visible = false;
                 card.Visible = true;
                 foreach (Panel p in navItems) p.Visible = true;
-                if (!string.IsNullOrEmpty(login)) { try { Ini.Set(GitHub.KeyLogin, login); } catch { } }
+                if (!string.IsNullOrEmpty(login)) { try { Ini.Set(GitHub.KeyLogin, login); Ini.Set("github_user", login); } catch { } }
                 lblStatus.ForeColor = Ui.Green;
                 lblStatus.Text = "已确认 Star，教程已解锁！" + (string.IsNullOrEmpty(login) ? "" : "（账号：" + login + "）");
             }
@@ -851,25 +874,59 @@ namespace DshLauncher
             catch { }
             try { Clipboard.SetText(url); } catch { }
             lblGateStatus.ForeColor = Ui.Sub;
-            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。用本机 git 已登录的 GitHub 账号点 Star，点完这里会自动检测。";
-            StartStarWatch();
+            lblGateStatus.Text = "已打开 GitHub 仓库页（若没自动跳转，链接已复制：「" + url + "」粘到浏览器打开）。登录你的 GitHub 账号并点 Star，然后填上用户名点「我点过 Star 了，检查」。";
         }
 
         void StartStarWatch()
         {
-            if (starTimer == null)
-            {
-                starTimer = new System.Windows.Forms.Timer();
-                // 有本机 token 走已认证接口（5000/小时），5 秒轮询；没有 token 只能走未认证公开接口（60/小时、出口 IP 共享），
-                // 放慢到 90 秒并在限流后停表，避免把配额烧光。
-                starTimer.Interval = string.IsNullOrEmpty(GitHub.DetectLocalToken()) ? 90000 : 5000;
-                starTimer.Tick += (o, e) => CheckStarTick();
-            }
-            starTimer.Start();
+            // 服务端代查（带缓存），无需客户端轮询；保留计时器字段供关窗时统一释放。
+            if (starTimer != null) starTimer.Stop();
         }
 
         void CheckNow()
         {
+            string uname = GateUser();
+            if (uname.Length == 0)
+            {
+                lblGateStatus.ForeColor = Ui.Red;
+                lblGateStatus.Text = "请先填写你的 GitHub 用户名（浏览器里点 Star 的账号）。";
+                try { txtGhUser.Focus(); } catch { }
+                return;
+            }
+            try { Ini.Set("github_user", uname); } catch { }
+            if (btnCheck != null && btnCheck.Enabled)
+            {
+                btnCheck.Enabled = false;
+                lblGateStatus.ForeColor = Ui.Sub;
+                lblGateStatus.Text = "正在校验 GitHub 用户名「" + uname + "」的 Star 状态…";
+                string captured = uname;
+                System.Threading.Thread t = new System.Threading.Thread(() =>
+                {
+                    string login, detail;
+                    bool ok = StarUnlocked(captured, out login, out detail);
+                    try
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            if (btnCheck != null) btnCheck.Enabled = true;
+                            if (!ok && lblGateStatus != null)
+                            {
+                                lblGateStatus.ForeColor = Ui.Red;
+                                lblGateStatus.Text = "尚未解锁：" + detail + "。";
+                                return;
+                            }
+                            lblGateStatus.ForeColor = Ui.Green;
+                            lblGateStatus.Text = "已确认 Star，正在解锁教程…";
+                            RefreshLock();
+                            MaybeThank(login);
+                        }));
+                    }
+                    catch { }
+                });
+                t.IsBackground = true;
+                t.Start();
+                return;
+            }
             CheckStarTick();
         }
 
@@ -877,12 +934,12 @@ namespace DshLauncher
         {
             string login;
             string detail;
-            if (!StarUnlocked(out login, out detail))
+            if (!StarUnlocked(GateUser(), out login, out detail))
             {
                 if (lblGateStatus != null)
                 {
-                    lblGateStatus.ForeColor = Ui.Sub;
-                    lblGateStatus.Text = "尚未检测到 Star：" + detail + "。";
+                    lblGateStatus.ForeColor = Ui.Red;
+                    lblGateStatus.Text = "尚未解锁：" + detail + "。";
                 }
                 return;
             }
