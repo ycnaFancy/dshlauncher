@@ -144,6 +144,21 @@ namespace DshLauncher
             return o;
         }
 
+        // 里程碑：全时段累计的成功服务名单（服务端已做昵称脱敏）
+        public static Dictionary<string, object> Milestones(int limit, out string error)
+        {
+            int status;
+            error = "";
+            try
+            {
+                string resp = Net.Request("GET", BaseUrl + "/api/milestones?limit=" + limit, null, null, null, 8000, out status, true);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "响应解析失败（HTTP " + status + "）"; return null; }
+                return o;
+            }
+            catch (Exception ex) { error = ex.Message; return null; }
+        }
+
         public static Dictionary<string, object> Status(string ticket, out string error)
         {
             int status;
@@ -272,6 +287,11 @@ namespace DshLauncher
         DateTime reclaimDeadline = DateTime.MinValue;
         bool reclaimNotifiedShown;
         string reclaimPeriodLabel = "";
+        Label lblMile;
+        TextBox txtMile;
+        bool milePolling;
+        int mileTotal = -1;
+        string mileSig = "";
 
         public static QueueForm Current { get { return instance; } }
 
@@ -300,7 +320,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(560), P(590));
+            ClientSize = new Size(P(560), P(716));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -450,14 +470,38 @@ namespace DshLauncher
             txtLog.Size = new Size(P(498), P(112));
             logFrame.Controls.Add(txtLog);
 
-            btnClose = UiKit.Ghost("关闭", sc, 450, 512, 90, 30);
+            // 成功服务里程碑：全时段累计 + 最近名单（昵称后两字已脱敏为 xx）
+            lblMile = new Label();
+            lblMile.AutoSize = false;
+            lblMile.Size = new Size(P(520), P(22));
+            lblMile.Location = new Point(P(20), P(506));
+            lblMile.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
+            lblMile.ForeColor = Ui.Ink;
+            lblMile.Text = "成功服务里程碑 · 加载中…";
+            Controls.Add(lblMile);
+
+            FramePanel mileFrame = UiKit.Frame(this, sc, 20, 532, 520, 112, Color.White);
+            txtMile = new TextBox();
+            txtMile.Multiline = true;
+            txtMile.ReadOnly = true;
+            txtMile.ScrollBars = ScrollBars.Vertical;
+            txtMile.WordWrap = false;
+            txtMile.BorderStyle = BorderStyle.None;
+            txtMile.BackColor = Color.White;
+            txtMile.ForeColor = Ui.Grey;
+            txtMile.Font = new Font("Microsoft YaHei UI", 9f);
+            txtMile.Location = new Point(P(10), P(8));
+            txtMile.Size = new Size(P(498), P(96));
+            mileFrame.Controls.Add(txtMile);
+
+            btnClose = UiKit.Ghost("关闭", sc, 450, 660, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
 #if ADMIN_BUILD
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
-                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 512, 110, 30);
+                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 660, 110, 30);
                 btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(this); };
                 Controls.Add(btnAdmin);
             }
@@ -473,6 +517,7 @@ namespace DshLauncher
                 AppendLog("排队服务已连接");
                 if (!string.IsNullOrEmpty(ticket)) { AppendLog("已恢复上次的排队票据：" + ticket); }
                 PollTick();
+                RefreshMilestones();
             };
             FormClosed += (o, e) =>
             {
@@ -795,8 +840,83 @@ namespace DshLauncher
             t.Start();
         }
 
+        void RefreshMilestones()
+        {
+            if (milePolling) return;
+            milePolling = true;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Milestones(20, out err);
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        milePolling = false;
+                        if (o == null) return;
+                        ApplyMilestones(o);
+                    }));
+                }
+                catch { milePolling = false; }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        static string MileDur(long ms)
+        {
+            long s = Math.Max(0, ms / 1000);
+            if (s < 60) return s + " 秒";
+            long m = s / 60, sec = s % 60;
+            if (m < 60) return m + " 分 " + sec.ToString("00") + " 秒";
+            return (m / 60) + " 小时 " + (m % 60) + " 分";
+        }
+
+        void ApplyMilestones(Dictionary<string, object> o)
+        {
+            int total = RemoteQueue.Int(o, "total", 0);
+            object arrRaw = o.ContainsKey("milestones") ? o["milestones"] : null;
+            System.Collections.IEnumerable en = arrRaw as System.Collections.IEnumerable;
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            if (en != null)
+            {
+                foreach (object item in en)
+                {
+                    Dictionary<string, object> m = item as Dictionary<string, object>;
+                    if (m == null) continue;
+                    n++;
+                    string seq = RemoteQueue.Str(m, "seq", "?");
+                    string name = RemoteQueue.Str(m, "name", "匿名用户");
+                    string pn = RemoteQueue.Str(m, "periodName", RemoteQueue.PeriodName(RemoteQueue.Str(m, "periodId", "")));
+                    string day = RemoteQueue.Str(m, "day", "");
+                    long dur = 0;
+                    if (m.ContainsKey("durationMs") && m["durationMs"] != null) { try { dur = Convert.ToInt64(m["durationMs"]); } catch { } }
+                    bool rec = RemoteQueue.Str(m, "reclaimed", "") == "True";
+                    bool pr = RemoteQueue.Str(m, "priority", "") == "True";
+                    sb.Append("#").Append(seq).Append("  ").Append(name).Append("  ·  ").Append(pn).Append("  ·  ").Append(day.Length >= 5 ? day.Substring(5) : day).Append("  ·  服务 ").Append(MileDur(dur));
+                    if (rec) sb.Append("  [恢复过]");
+                    if (pr) sb.Append("  [优先]");
+                    sb.Append(Environment.NewLine);
+                }
+            }
+            if (n == 0) sb.Append("还没有成功服务的记录：群主点「完成」后会出现在这里。");
+            string text = sb.ToString();
+            lblMile.Text = "成功服务里程碑 · 全时段累计已服务 " + total + " 人";
+            if (mileTotal != total || mileSig != text)
+            {
+                mileTotal = total;
+                mileSig = text;
+                txtMile.Text = text;
+                txtMile.SelectionStart = 0;
+                txtMile.SelectionLength = 0;
+            }
+        }
+
         void PollTick()
         {
+            if (!milePolling) RefreshMilestones();
             if (polling) { UpdateCountdown(); return; }
             if (string.IsNullOrEmpty(ticket)) { UpdateCountdown(); return; }
             if (reclaiming) { UpdateCountdown(); return; }

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -73,6 +74,11 @@ namespace DshLauncher
         string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
         List<Dictionary<string, object>> periods = new List<Dictionary<string, object>>();
+        Label lblMile;
+        ListBox lstMile;
+        bool milePolling;
+        int mileTotal = -1;
+        string mileSig = "";
 
         static readonly object Gate = new object();
 
@@ -101,7 +107,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(740), P(600));
+            ClientSize = new Size(P(740), P(780));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -255,16 +261,37 @@ namespace DshLauncher
             txtLog.Size = new Size(P(344), P(104));
             lFrame.Controls.Add(txtLog);
 
+            // 成功服务里程碑：全时段累计 + 最近名单（昵称后两字已脱敏为 xx）
+            lblMile = new Label();
+            lblMile.AutoSize = false;
+            lblMile.Size = new Size(P(700), P(22));
+            lblMile.Location = new Point(P(20), P(556));
+            lblMile.ForeColor = Ui.Ink;
+            lblMile.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            lblMile.Text = "成功服务里程碑 · 加载中…";
+            Controls.Add(lblMile);
+
+            FramePanel mFrame = UiKit.Frame(this, sc, 20, 582, 700, 132, Color.White);
+            lstMile = new ListBox();
+            lstMile.Location = new Point(P(8), P(6));
+            lstMile.Size = new Size(P(684), P(120));
+            lstMile.Font = new Font("Consolas", 9f);
+            lstMile.IntegralHeight = false;
+            lstMile.BorderStyle = BorderStyle.None;
+            lstMile.BackColor = Color.White;
+            lstMile.ForeColor = Ui.Ink;
+            mFrame.Controls.Add(lstMile);
+
             lblMsg = new Label();
             lblMsg.AutoSize = false;
             lblMsg.Size = new Size(P(590), P(24));
-            lblMsg.Location = new Point(P(20), P(556));
+            lblMsg.Location = new Point(P(20), P(736));
             lblMsg.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblMsg.ForeColor = Ui.Green;
             lblMsg.Text = "";
             Controls.Add(lblMsg);
 
-            btnClose = UiKit.Ghost("关闭", sc, 630, 556, 90, 30);
+            btnClose = UiKit.Ghost("关闭", sc, 630, 736, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
@@ -312,6 +339,75 @@ namespace DshLauncher
             });
             t.IsBackground = true;
             t.Start();
+            RefreshMilestones();
+        }
+
+        static string MileDur(long ms)
+        {
+            long s = Math.Max(0, ms / 1000);
+            if (s < 60) return s + " 秒";
+            long m = s / 60, sec = s % 60;
+            if (m < 60) return m + " 分 " + sec.ToString("00") + " 秒";
+            return (m / 60) + " 小时 " + (m % 60) + " 分";
+        }
+
+        void RefreshMilestones()
+        {
+            if (milePolling || IsDisposed) return;
+            milePolling = true;
+            Thread t = new Thread(() =>
+            {
+                string err;
+                Dictionary<string, object> o = RemoteQueue.Milestones(50, out err);
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        milePolling = false;
+                        if (o == null) return;
+                        ApplyMilestones(o);
+                    }));
+                }
+                catch { milePolling = false; }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void ApplyMilestones(Dictionary<string, object> o)
+        {
+            int total = RemoteQueue.Int(o, "total", 0);
+            List<Dictionary<string, object>> list = ToList2(o, "milestones");
+            StringBuilder sb = new StringBuilder();
+            foreach (Dictionary<string, object> m in list)
+            {
+                string seq = RemoteQueue.Str(m, "seq", "?");
+                string name = RemoteQueue.Str(m, "name", "匿名用户");
+                string pn = RemoteQueue.Str(m, "periodName", RemoteQueue.PeriodName(RemoteQueue.Str(m, "periodId", "")));
+                string day = RemoteQueue.Str(m, "day", "");
+                long dur = 0;
+                if (m.ContainsKey("durationMs") && m["durationMs"] != null) { try { dur = Convert.ToInt64(m["durationMs"]); } catch { } }
+                bool rec = RemoteQueue.Str(m, "reclaimed", "") == "True";
+                bool pr = RemoteQueue.Str(m, "priority", "") == "True";
+                sb.Append("#").Append(seq.PadLeft(3, ' ')).Append("  ").Append(name.PadRight(10, ' ')).Append("  ").Append(pn).Append("  ").Append(day.Length >= 5 ? day.Substring(5) : day).Append("  服务 ").Append(MileDur(dur));
+                if (rec) sb.Append("  [恢复过]");
+                if (pr) sb.Append("  [优先]");
+                sb.Append(Environment.NewLine);
+            }
+            if (list.Count == 0) sb.Append("还没有成功服务的记录：点「完成并叫下一位」后会出现在这里。");
+            string text = sb.ToString();
+            lblMile.Text = "成功服务里程碑 · 全时段累计已服务 " + total + " 人";
+            if (mileTotal != total || mileSig != text)
+            {
+                mileTotal = total;
+                mileSig = text;
+                lstMile.BeginUpdate();
+                lstMile.Items.Clear();
+                foreach (string line in text.Split(new string[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries))
+                    lstMile.Items.Add(line);
+                lstMile.EndUpdate();
+            }
         }
 
         static List<Dictionary<string, object>> ToList2(Dictionary<string, object> o, string key)
