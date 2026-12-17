@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.17
+# DSH启动器 v5.9.18
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -289,7 +289,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.17（当前）：安装包 dsh-purge-1.1.71.zip 不再内嵌进 exe，改为点「下载安装包」时从 GitHub Release / 服务器镜像下载（边下边校验 SHA256，失败自动换下一个源），exe 体积从 5MB 降到 3.6MB。
+- v5.9.18（当前）：修复「校验服务连接失败（net_failed:基础连接已经关闭: 接收时发生错误）」——Net.Request 改为单次请求 + 网络级瞬断自动重试 3 次（间隔 400/1000ms），请求显式 HTTP/1.1、KeepAlive=false、ServicePoint.Expect100Continue=false，Star 校验超时 15s→30s；修复「用户名已经解锁过（already_used）」——clientId 改为跨 exe 目录稳定（优先 ini，其次 %APPDATA%\dshlauncher\client.id，写入两份），服务端对已解锁用户名在重新确认 GitHub 上确实 Star 后幂等放行，不再按 clientId 拒绝。
+- v5.9.17：安装包 dsh-purge-1.1.71.zip 不再内嵌进 exe，改为点「下载安装包」时从 GitHub Release / 服务器镜像下载（边下边校验 SHA256，失败自动换下一个源），exe 体积从 5MB 降到 3.6MB。
 - v5.9.16：新增主窗口「重启」按钮（确认后结束 DSH 与看门狗并重新启动）；教程第一步注意事项替换为「一旦DSH右下角出现按钮，即可重启DSH」。
 - v5.9.15：Star 解锁恢复「填 GitHub 用户名」方式（本机无需装 git），改由排队服务端 POST /api/star/check 代查公开 Star 列表并缓存；同一 GitHub 用户名全局只解锁一次（服务端 state.starUnlocks 记录，换电脑/换 clientId 返回 already_used，同一 clientId 重复校验放行）；排队三时段随时可先排，未到叫号时间的时段文案改为「可先排 · 到点叫号」，排队窗/管理窗/管理页/首页同步修正，不再显示误导性的「未开放」。
 - v5.9.14：新增「成功服务里程碑」——服务端全时段累计成功服务人数（仅已确认接入并点「完成」的票计入，跳过/未响应/未接入不计），公开接口 /api/milestones 返回名单，昵称后两个字脱敏为 xx；排队窗与管理窗都显示「全时段累计已服务 N 人」及最近名单；

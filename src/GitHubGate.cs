@@ -22,6 +22,8 @@ namespace DshLauncher
         public static void InitTls()
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+            try { ServicePointManager.Expect100Continue = false; } catch { }
+            try { ServicePointManager.DefaultConnectionLimit = 32; } catch { }
         }
 
         public static string Request(string method, string url, string contentType, string body,
@@ -32,9 +34,31 @@ namespace DshLauncher
 
         // direct=true 时不走系统代理（req.Proxy = null）。排队服务在国内直连可达，
         // 用户机器上的系统代理（如 127.0.0.1:7897）退出或抖动时会返回 502/超时，故排队请求强制直连。
+        // 传输层瞬断重试：Caddy 在网关抖动/连接被中途掐断时会抛
+        // 「基础连接已经关闭: 接收时发生错误」，等几百毫秒重发同一请求即可。
+        // 只有拿到 HTTP 响应（含 4xx/5xx，由调用方解析 status）才不重试；网络级异常最多试 3 次。
         public static string Request(string method, string url, string contentType, string body,
             Dictionary<string, string> headers, int timeoutMs, out int status, bool direct)
         {
+            Exception last = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try { return RequestOnce(method, url, contentType, body, headers, timeoutMs, out status, direct); }
+                catch (WebException we)
+                {
+                    last = we;
+                    if (we.Response != null) throw;
+                }
+                catch (IOException ioe) { last = ioe; }
+                if (attempt < 2) Thread.Sleep(400 + attempt * 600);
+            }
+            throw last ?? new IOException("request failed");
+        }
+
+        static string RequestOnce(string method, string url, string contentType, string body,
+            Dictionary<string, string> headers, int timeoutMs, out int status, bool direct)
+        {
+            status = 0;
             InitTls();
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = method;
@@ -42,6 +66,9 @@ namespace DshLauncher
             req.ReadWriteTimeout = timeoutMs;
             req.UserAgent = "dshlauncher/" + Cfg.Ver;
             req.Accept = "application/json";
+            req.KeepAlive = false;
+            req.ProtocolVersion = HttpVersion.Version11;
+            try { req.ServicePoint.Expect100Continue = false; } catch { }
             if (direct) req.Proxy = null;
             if (!string.IsNullOrEmpty(contentType)) req.ContentType = contentType;
             if (headers != null)
@@ -284,7 +311,7 @@ namespace DshLauncher
             string payload = "{\"username\":" + RemoteQueue.Quote(username ?? "") + ",\"clientId\":" + RemoteQueue.Quote(RemoteQueue.ClientId) + "}";
             try
             {
-                string resp = Net.Request("POST", baseUrl + "/api/star/check", "application/json", payload, null, 15000, out status, true);
+                string resp = Net.Request("POST", baseUrl + "/api/star/check", "application/json", payload, null, 30000, out status, true);
                 Dictionary<string, object> o = Net.ParseJson(resp);
                 if (o == null) { error = "net_bad_response_" + status; return null; }
                 return o;
