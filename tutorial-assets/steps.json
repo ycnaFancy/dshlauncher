@@ -35,7 +35,7 @@
       "promptRaw": "把 @{{SAVED_PATH}} 安装到本机 DSH 插件库，安装好了就回复，我自己重启。",
       "expected": "助手回复已安装完成，明确给出安装到的 profile 与路径；此时不要自动重启。",
       "notes": [
-        "一旦DSH右下角出现按钮，即可重启DSH"
+        "一旦DSH右下角出现按钮，需要立即重启DSH，否则会在这一步卡很久"
       ],
       "video": "",
       "videoChapter": {
@@ -56,7 +56,7 @@
         "instruction": "完全退出 DSH 后重新打开，在会话里发送一条最普通的消息。"
       },
       "promptRaw": "你好",
-      "expected": "正常收到回复，没有报错。若出现 unknown prompt variable 一类错误，直接进入 03-adapt。",
+      "expected": "报错。不报错的话要注意，可能安装的不是原文件",
       "notes": [
         "必须完全退出进程再打开，仅关闭窗口不算重启。"
       ],
@@ -80,7 +80,7 @@
         "prompt": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用"
       },
       "promptRaw": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用",
-      "expected": "适配完成，得到可重启的提示。步骤 02 无报错则跳过本步。",
+      "expected": "适配完成，得到可重启的提示。",
       "notes": [
         "把完整报错原文一起贴过去。常见示例：unknown prompt variable \"{{cwd}}\" in section \"deployment:persona-suffix\"; registered variables: provider, model",
         "报错文本随版本变化，措辞不同不影响适配指令本身，照抄当前报错即可。",
@@ -174,11 +174,6 @@
     "sizeBytes": 1515210,
     "sizeHuman": "1.48 MB",
     "sha256": "366AE3A12E5ADEBDF5DA86430DF53116A5929BCA4FC3DA758A632FA9F34D7F77",
-    "embed": {
-      "method": "embedded-resource",
-      "resourceName": "payload/dsh-purge-1.1.71.zip",
-      "alternativeIncludesAppendedZip": true
-    },
     "saveAs": {
       "defaultDir": "%USERPROFILE%\\Downloads",
       "defaultName": "dsh-purge-1.1.71.zip",
@@ -191,12 +186,16 @@
       "showPath": true,
       "enableCopyAtPath": true,
       "atPathTemplate": "@{savedPath}",
-      "hint": "复制这段 @路径，粘进 DSH 会话即可引用该安装包。"
+      "hint": "下载完成并校验 SHA256 后，复制这段 @路径，粘进 DSH 会话即可引用该安装包。"
     },
     "source": {
       "repo": "https://github.com/YuJunZhiXue/dsh-purge",
       "upstreamZip": "https://github.com/YuJunZhiXue/dsh-purge/archive/refs/heads/master.zip"
     },
-    "licenseNote": "MIT。借用名称、思路、代码或提示词须署名并标明来源仓库。"
+    "licenseNote": "MIT。借用名称、思路、代码或提示词须署名并标明来源仓库。",
+    "downloadUrls": [
+      "https://github.com/ycnaFancy/dshlauncher/releases/download/v5.9.17/dsh-purge-1.1.71.zip",
+      "http://114-55-151-46.sslip.io/dl/dshlauncher/dsh-purge-1.1.71.zip"
+    ]
   }
 }
