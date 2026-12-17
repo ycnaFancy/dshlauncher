@@ -1,5 +1,6 @@
 @echo off
 rem DSH launcher build script - needs csc.exe from .NET Framework 4.x
+rem payload (dsh-purge zip) is NOT embedded: downloaded at runtime from Release / mirror and verified by SHA256
 rem usage: build.bat          -> exe icon = deepy (blue whale)
 rem        build.bat clawd    -> exe icon = clawd (orange critter)
 setlocal enabledelayedexpansion
@@ -17,9 +18,7 @@ for %%f in (mascot\*.png) do set RES=!RES! /resource:%%f,%%~nf
 for %%f in (mascot\*.ico) do set RES=!RES! /resource:%%f,%%~nxf
 set RES=!RES! /resource:mem-guard.mjs,mem-guard.mjs
 if not exist tutorial-assets\steps.json (echo [x] missing tutorial-assets\steps.json & exit /b 1)
-if not exist tutorial-assets\payload.zip (echo [x] missing tutorial-assets\payload.zip & exit /b 1)
 set RES=!RES! /resource:tutorial-assets\steps.json,steps.json
-set RES=!RES! /resource:tutorial-assets\payload.zip,payload.zip
 rem 更新源地址不在源码里。三条回落，优先级从高到低：
 rem   1) 环境变量 DSH_UPDATE_BASE（生成临时 cs，编完即删，磁盘不留明文）
 rem   2) src\BuildConfig.local.cs（本机发布专用，已被 .gitignore 排除）

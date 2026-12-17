@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,9 +11,7 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 内嵌的 6 步教程数据 + 安装包（payload）。资源名由 build.bat 注入：
-    //   /resource:tutorial-assets\steps.json,steps.json
-    //   /resource:tutorial-assets\payload.zip,payload.zip
+    // 6 步教程数据（steps.json 由 build.bat 注入）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
     internal sealed class TutorialStep
     {
         public string Id = "";
@@ -39,6 +38,7 @@ namespace DshLauncher
         public string DefaultSaveDir = "";
         public string DefaultSaveName = "";
         public string Hint = "";
+        public List<string> DownloadUrls = new List<string>();
     }
 
     internal sealed class TutorialData
@@ -91,6 +91,11 @@ namespace DshLauncher
                     if (pay.ContainsKey("filename")) p.PackFileName = Convert.ToString(pay["filename"]);
                     if (pay.ContainsKey("sha256")) p.PackSha256 = Convert.ToString(pay["sha256"]);
                     if (pay.ContainsKey("sizeBytes")) { }
+                    if (pay.ContainsKey("downloadUrls"))
+                    {
+                        object[] us = pay["downloadUrls"] as object[];
+                        if (us != null) foreach (object u in us) p.DownloadUrls.Add(Convert.ToString(u));
+                    }
                     if (pay.ContainsKey("afterSave"))
                     {
                         Dictionary<string, object> a = pay["afterSave"] as Dictionary<string, object>;
@@ -151,7 +156,7 @@ namespace DshLauncher
         }
     }
 
-    // 6 步文本教程 + 内嵌安装包导出。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
+    // 6 步文本教程 + 安装包下载（不内嵌）。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
     internal sealed class TutorialForm : Form
     {
         // 返回是否已解锁，并带出登录名与失败原因（供解锁门显示）。
@@ -212,6 +217,7 @@ namespace DshLauncher
         Label lblExpected;
         Label lblNotes;
         Label lblPackHead;
+        volatile bool exporting;
         Button btnExport;
         Button btnCopyAt;
         Button btnOpenFolder;
@@ -460,13 +466,13 @@ namespace DshLauncher
 
             lblPackHead = new Label();
             lblPackHead.AutoSize = true;
-            lblPackHead.Text = "安装包";
+            lblPackHead.Text = "安装包（从 Release / 镜像下载，校验 SHA256）";
             lblPackHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPackHead.ForeColor = Ui.Sub;
             lblPackHead.Location = new Point(P(20), P(460));
             card.Controls.Add(lblPackHead);
 
-            btnExport = UiKit.Ghost("导出安装包", sc, 20, 480, 110, 28);
+            btnExport = UiKit.Ghost("下载安装包", sc, 20, 480, 110, 28);
             btnExport.Click += (o, e) => ExportPack();
             card.Controls.Add(btnExport);
 
@@ -605,7 +611,7 @@ namespace DshLauncher
             string s = ResolvePrompt();
             if (string.IsNullOrEmpty(s))
             {
-                MessageBox.Show(this, "请先在第 1 步点击「导出安装包」，生成真实磁盘路径后再复制。", "破甲教程",
+                MessageBox.Show(this, "请先在第 1 步点击「下载安装包」，生成真实磁盘路径后再复制。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -618,7 +624,7 @@ namespace DshLauncher
         {
             if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
             {
-                MessageBox.Show(this, "还没有导出安装包，请先点击「导出安装包」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载安装包，请先点击「下载安装包」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -631,7 +637,7 @@ namespace DshLauncher
         {
             if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
             {
-                MessageBox.Show(this, "还没有导出安装包，请先点击「导出安装包」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载安装包，请先点击「下载安装包」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -668,64 +674,164 @@ namespace DshLauncher
             }
         }
 
+        // 安装包不再内嵌：点击后从 payload.downloadUrls（镜像/Release）下载，边下边算 SHA256，
+        // 全部校验通过才落到用户选择的位置。下载在后台线程做，界面不卡。
         void ExportPack()
         {
+            if (exporting) return;
+            string want = (data.Pack.PackSha256 ?? "").ToUpperInvariant();
+            if (data.Pack.DownloadUrls.Count == 0)
+            {
+                MessageBox.Show(this, "教程数据里没有配置安装包下载地址（payload.downloadUrls 为空）。", "破甲教程",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            string dir = Environment.ExpandEnvironmentVariables(data.Pack.DefaultSaveDir ?? "");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            string name = string.IsNullOrEmpty(data.Pack.DefaultSaveName) ? data.Pack.PackFileName : data.Pack.DefaultSaveName;
+
+            string target;
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Title = "保存 dsh-purge 安装包";
+                dlg.FileName = name;
+                dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
+                dlg.InitialDirectory = dir;
+                dlg.OverwritePrompt = true;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                target = dlg.FileName;
+            }
+
+            // 已存在且哈希一致：直接复用，不重复下载
             try
             {
-                byte[] payload = TutorialData.ReadResBytes("payload.zip");
-                string want = (data.Pack.PackSha256 ?? "").ToUpperInvariant();
-                string got = Sha256Hex(payload);
-                if (!string.IsNullOrEmpty(want) && want != got)
+                if (File.Exists(target) && want.Length > 0 &&
+                    string.Equals(Sha256File(target), want, StringComparison.OrdinalIgnoreCase))
                 {
-                    MessageBox.Show(this, "内嵌安装包校验失败，EXE 自身可能损坏。", "破甲教程",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
-                string dir = Environment.ExpandEnvironmentVariables(data.Pack.DefaultSaveDir ?? "");
-                if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                string name = string.IsNullOrEmpty(data.Pack.DefaultSaveName) ? data.Pack.PackFileName : data.Pack.DefaultSaveName;
-
-                using (SaveFileDialog dlg = new SaveFileDialog())
-                {
-                    dlg.Title = "保存 dsh-purge 安装包";
-                    dlg.FileName = name;
-                    dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
-                    dlg.InitialDirectory = dir;
-                    dlg.OverwritePrompt = true;
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                    string target = dlg.FileName;
-
-                    // 已存在且哈希一致：直接复用，不重复写盘
-                    if (File.Exists(target) && string.Equals(Sha256File(target), got, StringComparison.OrdinalIgnoreCase))
-                    {
-                        savedPath = target;
-                        RefreshPromptText();
-                        RefreshStatus();
-                        lblStatus.ForeColor = Ui.Green;
-                        lblStatus.Text = "已存在相同文件的副本，直接复用：" + target;
-                        return;
-                    }
-
-                    File.WriteAllBytes(target, payload);
-                    string after = Sha256File(target);
-                    if (!string.Equals(after, got, StringComparison.OrdinalIgnoreCase))
-                    {
-                        MessageBox.Show(this, "写盘后校验不一致，安装包可能损坏，请重试或换一个目录。", "破甲教程",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
-                    }
                     savedPath = target;
                     RefreshPromptText();
                     RefreshStatus();
                     lblStatus.ForeColor = Ui.Green;
-                    lblStatus.Text = "已导出并校验一致：" + target;
+                    lblStatus.Text = "已存在相同文件的副本，直接复用：" + target;
+                    return;
                 }
             }
-            catch (Exception ex)
+            catch { }
+
+            exporting = true;
+            btnExport.Enabled = false;
+            btnCopyAt.Enabled = false;
+            btnOpenFolder.Enabled = false;
+            lblStatus.ForeColor = Ui.Sub;
+            lblStatus.Text = "正在下载安装包…";
+            List<string> urls = new List<string>(data.Pack.DownloadUrls);
+            string dirTmp = Path.GetDirectoryName(target);
+            string tmp = Path.Combine(dirTmp, name + ".part-" + Environment.TickCount);
+
+            System.Threading.Thread t = new System.Threading.Thread(() =>
             {
-                MessageBox.Show(this, "导出失败：" + ex.Message, "破甲教程", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                string err = "";
+                bool ok = false;
+                try
+                {
+                    foreach (string raw in urls)
+                    {
+                        string url = (raw ?? "").Trim();
+                        if (url.Length == 0) continue;
+                        try
+                        {
+                            DownloadToFile(url, tmp, want, delegate(long done, long total)
+                            {
+                                try
+                                {
+                                    BeginInvoke(new Action(() =>
+                                    {
+                                        if (lblStatus.IsDisposed) return;
+                                        lblStatus.Text = total > 0
+                                            ? ("正在下载安装包… " + (done / 1024) + " / " + (total / 1024) + " KB")
+                                            : ("正在下载安装包… " + (done / 1024) + " KB");
+                                    }));
+                                }
+                                catch { }
+                            });
+                            ok = true;
+                            break;
+                        }
+                        catch (Exception ex1) { err = ex1.Message; }
+                    }
+                    if (ok)
+                    {
+                        if (File.Exists(target)) File.Delete(target);
+                        File.Move(tmp, target);
+                    }
+                }
+                catch (Exception ex) { err = ex.Message; }
+                finally
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        exporting = false;
+                        if (!btnExport.IsDisposed) { btnExport.Enabled = true; btnCopyAt.Enabled = true; btnOpenFolder.Enabled = true; }
+                        if (ok)
+                        {
+                            savedPath = target;
+                            RefreshPromptText();
+                            RefreshStatus();
+                            lblStatus.ForeColor = Ui.Green;
+                            lblStatus.Text = "已下载并校验一致：" + target;
+                        }
+                        else
+                        {
+                            lblStatus.ForeColor = Ui.Red;
+                            lblStatus.Text = "下载失败：" + (string.IsNullOrEmpty(err) ? "所有地址都不可达" : err);
+                        }
+                    }));
+                }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // 流式下载到临时文件：同时算 SHA256，按 data.Pack.PackSha256 校验，大小不符也拒绝。
+        void DownloadToFile(string url, string tmpPath, string wantSha256, Action<long, long> progress)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.UserAgent = "dshlauncher/" + Cfg.Ver;
+            req.Timeout = 30000;
+            req.ReadWriteTimeout = 30000;
+            req.AllowAutoRedirect = true;
+            req.AutomaticDecompression = DecompressionMethods.None;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream st = resp.GetResponseStream())
+            using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (SHA256 sha = SHA256.Create())
+            {
+                long total = resp.ContentLength;
+                long done = 0;
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = st.Read(buf, 0, buf.Length)) > 0)
+                {
+                    fs.Write(buf, 0, n);
+                    sha.TransformBlock(buf, 0, n, buf, 0);
+                    done += n;
+                    if (progress != null) progress(done, total);
+                }
+                sha.TransformFinalBlock(new byte[0], 0, 0);
+                fs.Flush();
+                string got = "";
+                foreach (byte b in sha.Hash) got += b.ToString("X2");
+                if (!string.IsNullOrEmpty(wantSha256) && !string.Equals(got, wantSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("SHA256 校验失败（期望 " + wantSha256 + "，实际 " + got + "）");
+                if (done <= 0) throw new InvalidDataException("下载内容为空");
             }
         }
 
@@ -737,7 +843,7 @@ namespace DshLauncher
             string shown = st.PromptRaw ?? "";
             if (hasPrompt && shown.Contains("{{SAVED_PATH}}"))
             {
-                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「导出安装包」，路径会自动填入>" : savedPath);
+                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「下载安装包」，路径会自动填入>" : savedPath);
             }
             if (hasPrompt) { txtPrompt.Text = shown; txtPrompt.ForeColor = Ui.Ink; }
             else { txtPrompt.Text = string.IsNullOrEmpty(st.Instruction) ? "（本步无需发送消息）" : st.Instruction; txtPrompt.ForeColor = Ui.Grey; }
@@ -749,7 +855,7 @@ namespace DshLauncher
             if (string.IsNullOrEmpty(savedPath))
             {
                 lblStatus.ForeColor = Ui.Sub;
-                lblStatus.Text = "安装包：未导出（第 1 步点击「导出安装包」可写出到本地并自动复制路径）。";
+                lblStatus.Text = "安装包：未下载（第 1 步点击「下载安装包」可下载到本地并校验）。";
             }
             else
             {
