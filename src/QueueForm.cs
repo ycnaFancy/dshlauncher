@@ -26,18 +26,55 @@ namespace DshLauncher
             }
         }
 
+        // 匿名客户端 id：必须跨 exe 目录、跨版本稳定。用户把新版 exe 解到新目录运行后，
+        // 旧的 exe 同目录 launcher.ini 读不到，若只剩 ini 这一份存储就会生成新 Guid，
+        // 服务端把它当另一个客户端，于是同一 GitHub 用户名再次校验被拒（already_used）。
+        // 规则：优先读 Ini（兼容老用户），其次读 %APPDATA%\dshlauncher\client.id，
+        // 都没有才生成，并同时写两份。
         public static string ClientId
         {
             get
             {
                 string id = Ini.Get("queue_client_id", "");
-                if (string.IsNullOrEmpty(id))
+                if (!string.IsNullOrEmpty(id)) return id;
+                string file = ClientIdFile();
+                if (!string.IsNullOrEmpty(file) && System.IO.File.Exists(file))
                 {
-                    id = Guid.NewGuid().ToString("N");
-                    Ini.Set("queue_client_id", id);
+                    try
+                    {
+                        id = System.IO.File.ReadAllText(file, Encoding.UTF8).Trim();
+                        if (id.Length >= 8)
+                        {
+                            Ini.Set("queue_client_id", id);
+                            return id;
+                        }
+                    }
+                    catch { }
                 }
+                id = Guid.NewGuid().ToString("N");
+                Ini.Set("queue_client_id", id);
+                try
+                {
+                    if (!string.IsNullOrEmpty(file))
+                    {
+                        string dir = Path.GetDirectoryName(file);
+                        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                        System.IO.File.WriteAllText(file, id, new UTF8Encoding(false));
+                    }
+                }
+                catch { }
                 return id;
             }
+        }
+
+        static string ClientIdFile()
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "dshlauncher");
+                return Path.Combine(dir, "client.id");
+            }
+            catch { return ""; }
         }
 
         public static string GetTicket() { return Ini.Get("queue_ticket", ""); }
