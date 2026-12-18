@@ -60,6 +60,9 @@ const HANG_RECOVER_COOLDOWN = Math.max(30, Number(argOf('hang-recover-cooldown',
 // round looks flat; FORCE_EVERY is the real driver and is deliberately short.
 const MIN_GROWTH = Math.max(0, Number(argOf('min-growth', '30'))) * 1024 * 1024;
 const FORCE_EVERY = Math.max(0, Number(argOf('force-every', '3'))) * 60000;
+// 2026-12-18: flow flattening forces [data-conversation-scroll] to overflow-y:hidden,
+// which kills native wheel/touchpad/touch/scrollbar scrolling. Keep it opt-in only.
+const FLOW_FLATTEN = process.argv.includes('--flow-flatten');
 // 2026-12-08: URL.pathname 不解码，中文路径会被原样写成 %E8%87%AA... 的真实目录。
 // fileURLToPath resolves this to the launcher install directory.
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -201,8 +204,24 @@ const FLOW_EXPR = [
   '}())',
 ].join('');
 
+// Cleanup counterpart used when flattening is disabled. Removes a style left by an
+// older guard in the current renderer so the fix takes effect without reloading DSH.
+const FLOW_CLEANUP_EXPR = [
+  '(function () {',
+  '  var el = document.getElementById(\'' + FLOW_STYLE_ID + '\');',
+  '  if (el && el.parentNode) el.parentNode.removeChild(el);',
+  '  var sc = document.querySelector(\'[data-conversation-scroll]\');',
+  '  return { removed: !!el, ov: sc ? getComputedStyle(sc).overflowY : null, sh: sc ? sc.scrollHeight : 0, ch: sc ? sc.clientHeight : 0 };',
+  '}())',
+].join('');
+
 async function installFlowCss(ws, id) {
   const r = await cdpCall(ws, id, 'Runtime.evaluate', { expression: FLOW_EXPR, returnByValue: true });
+  return r && r.result ? r.result.value : null;
+}
+
+async function cleanupFlowCss(ws, id) {
+  const r = await cdpCall(ws, id, 'Runtime.evaluate', { expression: FLOW_CLEANUP_EXPR, returnByValue: true });
   return r && r.result ? r.result.value : null;
 }
 
@@ -330,9 +349,9 @@ async function reclaim(target, port) {
     const st = stateOf(target);
     st.rounds++;
     var flow = null;
-    try { flow = await installFlowCss(ws, ++id); }
+    try { flow = FLOW_FLATTEN ? await installFlowCss(ws, ++id) : await cleanupFlowCss(ws, ++id); }
     catch (e) { log('flow css failed: ' + e.message); }
-    if (flow) log('flow css ok ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch);
+    if (flow) log(FLOW_FLATTEN ? 'flow css ok ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch : 'flow css cleanup removed=' + !!flow.removed + ' ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch);
     const before = await usedHeap(ws, ++id);
     const sinceLast = st.lastReclaimAt ? Date.now() - st.lastReclaimAt : Infinity;
     const overdue = FORCE_EVERY > 0 && sinceLast >= FORCE_EVERY;
