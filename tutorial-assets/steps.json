@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "tutorialVersion": "1.0.0",
+  "tutorialVersion": "1.1.0",
   "title": "dsh-purge 安装与适配教程",
   "subtitle": "从安装插件到全部条目注入通过",
   "sourceRepo": "https://github.com/YuJunZhiXue/dsh-purge",
@@ -128,10 +128,10 @@
       "action": {
         "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "purge有部分条目没有注入成功，修复直至全部通过，我自己重启"
+        "prompt": "purge有部分条目没有注入成功，修复直至66条全部通过，我自己重启"
       },
-      "promptRaw": "purge有部分条目没有注入成功，修复直至全部通过，我自己重启",
-      "expected": "逐条列出未通过的补丁并修复，直到全部标记为已应用；修完由用户自己重启。",
+      "promptRaw": "purge有部分条目没有注入成功，修复直至66条全部通过，我自己重启",
+      "expected": "重启后有66条补丁，不是66的就继续让他修",
       "notes": [
         "「我自己重启」这句要保留，避免助手在修复中途重启打断流程。",
         "修复前建议先导出当前状态（如 purge status 输出），便于失败时回滚对照。"
@@ -143,8 +143,30 @@
       }
     },
     {
-      "id": "06-done",
+      "id": "06-more",
       "order": 6,
+      "title": "打额外补丁",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "chat-prompt",
+        "target": "dsh",
+        "prompt": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲"
+      },
+      "promptRaw": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲",
+      "expected": "全打上了",
+      "notes": [],
+      "video": "",
+      "videoChapter": {
+        "index": 6,
+        "title": "打额外补丁"
+      }
+    },
+    {
+      "id": "07-done",
+      "order": 7,
       "title": "重启收尾",
       "edition": [
         "free",
@@ -155,13 +177,13 @@
         "instruction": "重启 DSH，确认全部条目通过。"
       },
       "promptRaw": "",
-      "expected": "面板中全部补丁显示已应用，新开会话发送消息不再报错。",
+      "expected": "面板中全部补丁显示已应用,共73条，若不够就重复第六步",
       "notes": [
         "验收判据：新开一轮对话，注入生效且无 unknown prompt variable 报错。"
       ],
       "video": "",
       "videoChapter": {
-        "index": 6,
+        "index": 7,
         "title": "收尾验收"
       }
     }
