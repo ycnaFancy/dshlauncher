@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 6 步教程数据（steps.json 由 build.bat 注入）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
+    // 7 步教程数据（steps.json 由 build.bat 注入）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
     internal sealed class TutorialStep
     {
         public string Id = "";
@@ -156,7 +156,7 @@ namespace DshLauncher
         }
     }
 
-    // 6 步文本教程 + 安装包下载（不内嵌）。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
+    // 7 步文本教程 + 安装包下载（不内嵌）。教程内容需 GitHub 登录并给项目点 Star 后解锁（每次打开实时校验）。
     internal sealed class TutorialForm : Form
     {
         // 返回是否已解锁，并带出登录名与失败原因（供解锁门显示）。
@@ -865,7 +865,7 @@ namespace DshLauncher
         }
 
         // ── Star 解锁门 ────────────────────────────────────────────────
-        // 教程内容（6 步文本 + 安装包导出）需 GitHub 登录并给仓库点 Star 后解锁，
+        // 教程内容（7 步文本 + 安装包导出）需 GitHub 登录并给仓库点 Star 后解锁，
         // 每次打开窗口实时向 GitHub 校验（不读本地缓存标记）。
 
         void BuildGate()

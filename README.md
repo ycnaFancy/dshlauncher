@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.18
+# DSH启动器 v5.9.19
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -79,7 +79,7 @@ github_login=         # GitHub 登录名
 
 ## purge教程与远程操作排队
 
-- 主界面「purge教程」：6 步安装/适配教程，安装包 `dsh-purge-1.1.71.zip` 不再内嵌——点「下载安装包」时从 GitHub Release 或服务器镜像流式下载，边下边算 SHA256，校验通过才落盘，再复制带真实路径的提示词；每步视频为外置文件（`videos/<步骤id>.mp4`），需通过 GitHub 登录并对仓库 Star 后解锁。
+- 主界面「purge教程」：7 步安装/适配教程，安装包 `dsh-purge-1.1.71.zip` 不再内嵌——点「下载安装包」时从 GitHub Release 或服务器镜像流式下载，边下边算 SHA256，校验通过才落盘，再复制带真实路径的提示词；每步视频为外置文件（`videos/<步骤id>.mp4`），需通过 GitHub 登录并对仓库 Star 后解锁。
 - 主界面「远程排队」：免费匿名排队（无需登录），也可填付费插队码优先；排到后弹托盘气泡提醒，60 秒内点「立即响应」保留位置（未响应自动顺延下一位）；响应后进入「已响应 · 等待群主确认」，管理员在管理页点「确认接入（二次响应）」后才转「已确认 · 等待远程接入」；是否叫号由管理员在服务端控制（休息时关闭后不叫下一位）。
 - 服务端与管理员页在项目外 `queue-server/`：`node server.js`（端口 8787，ADMIN_TOKEN 由服务端环境变量设置（上线前务必改掉默认值），TURN_SECONDS=60，SERVING_SECONDS=7200，MAX_QUEUE=500），管理页 `/admin` 可生成/作废插队码、置顶任意票、一键关闭/开启排队提醒（休息）。详细接口见 `queue-server/README.md`。
 
@@ -289,7 +289,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.18（当前）：修复「校验服务连接失败（net_failed:基础连接已经关闭: 接收时发生错误）」——Net.Request 改为单次请求 + 网络级瞬断自动重试 3 次（间隔 400/1000ms），请求显式 HTTP/1.1、KeepAlive=false、ServicePoint.Expect100Continue=false，Star 校验超时 15s→30s；修复「用户名已经解锁过（already_used）」——clientId 改为跨 exe 目录稳定（优先 ini，其次 %APPDATA%\dshlauncher\client.id，写入两份），服务端对已解锁用户名在重新确认 GitHub 上确实 Star 后幂等放行，不再按 clientId 拒绝。
+- v5.9.19（当前）：更新内置破甲教程文本（教程 v1.0.0 → v1.1.0）——第 5 步改为「修复直至 66 条全部通过」、预期结果改为「重启后有 66 条补丁，不是 66 的就继续让他修」；新增第 6 步「打额外补丁」（对比社区版破甲，把本机没有的 8 条补丁装上，不要在本机安装社区版破甲，预期「全打上了」）；原「重启收尾」调整为第 7 步，预期结果改为「面板中全部补丁显示已应用,共73条，若不够就重复第六步」。
+- v5.9.18：修复「校验服务连接失败（net_failed:基础连接已经关闭: 接收时发生错误）」——Net.Request 改为单次请求 + 网络级瞬断自动重试 3 次（间隔 400/1000ms），请求显式 HTTP/1.1、KeepAlive=false、ServicePoint.Expect100Continue=false，Star 校验超时 15s→30s；修复「用户名已经解锁过（already_used）」——clientId 改为跨 exe 目录稳定（优先 ini，其次 %APPDATA%\dshlauncher\client.id，写入两份），服务端对已解锁用户名在重新确认 GitHub 上确实 Star 后幂等放行，不再按 clientId 拒绝。
 - v5.9.17：安装包 dsh-purge-1.1.71.zip 不再内嵌进 exe，改为点「下载安装包」时从 GitHub Release / 服务器镜像下载（边下边校验 SHA256，失败自动换下一个源），exe 体积从 5MB 降到 3.6MB。
 - v5.9.16：新增主窗口「重启」按钮（确认后结束 DSH 与看门狗并重新启动）；教程第一步注意事项替换为「一旦DSH右下角出现按钮，即可重启DSH」。
 - v5.9.15：Star 解锁恢复「填 GitHub 用户名」方式（本机无需装 git），改由排队服务端 POST /api/star/check 代查公开 Star 列表并缓存；同一 GitHub 用户名全局只解锁一次（服务端 state.starUnlocks 记录，换电脑/换 clientId 返回 already_used，同一 clientId 重复校验放行）；排队三时段随时可先排，未到叫号时间的时段文案改为「可先排 · 到点叫号」，排队窗/管理窗/管理页/首页同步修正，不再显示误导性的「未开放」。

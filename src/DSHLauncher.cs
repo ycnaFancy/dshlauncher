@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.18.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.18.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.19.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.19.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.18";
+        public const string Ver = "v5.9.19";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1196,7 +1196,7 @@ namespace DshLauncher
             btnThanks.Click += (o, e) => { WelcomeForm.TryShow(this, true); };
             Controls.Add(btnThanks);
 
-            // v5.7.1-tut：内嵌 6 步安装/适配教程 + 安装包导出
+            // v5.7.1-tut：内嵌 7 步安装/适配教程 + 安装包导出
             var btnTutorial = Ghost("破甲教程", P(364), P(438), P(86), P(24));
             btnTutorial.Click += (o, e) => { TutorialForm.ShowSingleton(this); };
             Controls.Add(btnTutorial);
