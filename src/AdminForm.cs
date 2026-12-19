@@ -54,8 +54,10 @@ namespace DshLauncher
             }
         }
         Label lblCur;
-        ComboBox cmbCurrent;
-        List<string> currentTicketList = new List<string>();
+        Label[] curLabels = new Label[3];
+        Button[] curConfirms = new Button[3];
+        Button[] curCompletes = new Button[3];
+        Button[] curSkips = new Button[3];
         List<Dictionary<string, object>> currents = new List<Dictionary<string, object>>();
         Label lblMsg;
         ListBox lstQueue;
@@ -74,7 +76,6 @@ namespace DshLauncher
         bool polling;
         bool notifyOn = true;
         string curTicket = "";
-        string CurrentTicket() { return cmbCurrent != null && cmbCurrent.SelectedIndex >= 0 && cmbCurrent.SelectedIndex < currentTicketList.Count ? currentTicketList[cmbCurrent.SelectedIndex] : ""; }
         string curState = "";
         string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
@@ -113,7 +114,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(740), P(780));
+            ClientSize = new Size(P(740), P(870));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -177,13 +178,13 @@ namespace DshLauncher
             }
 
             btnConfirm = UiKit.Primary("确认接入（二次响应）", sc, 20, 130, 160, 30);
-            btnConfirm.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/confirm", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+            btnConfirm.Click += (o, e) => { string t = currents.Count > 0 ? RemoteQueue.Str(currents[0], "ticket", "") : ""; if (t == "") { SetMsg("当前没有叫号", true); return; } Post("/api/admin/confirm", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnConfirm);
             btnComplete = UiKit.Ghost("完成并叫下一位", sc, 190, 130, 140, 30);
-            btnComplete.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/complete", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+            btnComplete.Click += (o, e) => { string t = currents.Count > 0 ? RemoteQueue.Str(currents[0], "ticket", "") : ""; if (t == "") { SetMsg("当前没有叫号", true); return; } Post("/api/admin/complete", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnComplete);
             btnSkip = UiKit.Ghost("跳过当前", sc, 340, 130, 90, 30);
-            btnSkip.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/skip", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+            btnSkip.Click += (o, e) => { string t = currents.Count > 0 ? RemoteQueue.Str(currents[0], "ticket", "") : ""; if (t == "") { SetMsg("当前没有叫号", true); return; } Post("/api/admin/skip", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnSkip);
             btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 130, 160, 30);
             btnNotify.Click += (o, e) => ToggleNotify();
@@ -198,25 +199,42 @@ namespace DshLauncher
             lblCur.Location = new Point(P(20), P(172));
             lblCur.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
             lblCur.ForeColor = Ui.Ink;
-            lblCur.Text = "当前叫号：无";
+            lblCur.Text = "同时叫号（最多 3 人）：";
             Controls.Add(lblCur);
 
-            cmbCurrent = new ComboBox();
-            cmbCurrent.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbCurrent.Font = new Font("Microsoft YaHei UI", 9.5f);
-            cmbCurrent.Location = new Point(P(400), P(170));
-            cmbCurrent.Size = new Size(P(320), P(26));
-            Controls.Add(cmbCurrent);
+            // 三张票各自一行，每行独立「确认接入 / 完成 / 跳过」，无需下拉
+            for (int ci = 0; ci < 3; ci++)
+            {
+                int idx = ci;
+                Label cl = new Label();
+                cl.AutoSize = false;
+                cl.Size = new Size(P(470), P(28));
+                cl.Location = new Point(P(20), P(196 + ci * 30));
+                cl.Font = new Font("Consolas", 9.5f);
+                cl.ForeColor = Ui.Ink;
+                curLabels[ci] = cl;
+                Controls.Add(cl);
+
+                Button bc = UiKit.Primary("确认接入", sc, 500, 193 + ci * 30, 70, 26);
+                bc.Click += (o, e) => { string t = idx < currents.Count ? RemoteQueue.Str(currents[idx], "ticket", "") : ""; if (t != "") Post("/api/admin/confirm", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+                curConfirms[ci] = bc; Controls.Add(bc);
+                Button bf = UiKit.Ghost("完成", sc, 576, 193 + ci * 30, 50, 26);
+                bf.Click += (o, e) => { string t = idx < currents.Count ? RemoteQueue.Str(currents[idx], "ticket", "") : ""; if (t != "") Post("/api/admin/complete", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+                curCompletes[ci] = bf; Controls.Add(bf);
+                Button bs = UiKit.Ghost("跳过", sc, 632, 193 + ci * 30, 50, 26);
+                bs.Click += (o, e) => { string t = idx < currents.Count ? RemoteQueue.Str(currents[idx], "ticket", "") : ""; if (t != "") Post("/api/admin/skip", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
+                curSkips[ci] = bs; Controls.Add(bs);
+            }
 
             Label qHead = new Label();
             qHead.AutoSize = true;
             qHead.Text = "等待队列（点选后可按「置顶选中」提升为优先）";
             qHead.ForeColor = Ui.Sub;
             qHead.Font = new Font("Microsoft YaHei UI", 9f);
-            qHead.Location = new Point(P(20), P(202));
+            qHead.Location = new Point(P(20), P(292));
             Controls.Add(qHead);
 
-            FramePanel qFrame = UiKit.Frame(this, sc, 20, 224, 700, 140, Color.White);
+            FramePanel qFrame = UiKit.Frame(this, sc, 20, 314, 700, 140, Color.White);
             lstQueue = new ListBox();
             lstQueue.Location = new Point(P(8), P(6));
             lstQueue.Size = new Size(P(684), P(128));
@@ -227,13 +245,13 @@ namespace DshLauncher
             lstQueue.ForeColor = Ui.Ink;
             qFrame.Controls.Add(lstQueue);
 
-            btnGen = UiKit.Ghost("生成插队码（自动复制）", sc, 20, 366, 180, 30);
+            btnGen = UiKit.Ghost("生成插队码（自动复制）", sc, 20, 456, 180, 30);
             btnGen.Click += (o, e) => GenerateCode();
             Controls.Add(btnGen);
-            btnRefresh = UiKit.Ghost("刷新", sc, 210, 366, 80, 30);
+            btnRefresh = UiKit.Ghost("刷新", sc, 210, 456, 80, 30);
             btnRefresh.Click += (o, e) => { PollOnce(); };
             Controls.Add(btnRefresh);
-            btnRevoke = UiKit.Ghost("销毁选中插队码", sc, 300, 366, 130, 30);
+            btnRevoke = UiKit.Ghost("销毁选中插队码", sc, 300, 456, 130, 30);
             btnRevoke.ForeColor = Ui.Red;
             btnRevoke.Click += (o, e) => { RevokeCode(); };
             Controls.Add(btnRevoke);
@@ -243,10 +261,10 @@ namespace DshLauncher
             cHead.Text = "插队码（最近 200 个）";
             cHead.ForeColor = Ui.Sub;
             cHead.Font = new Font("Microsoft YaHei UI", 9f);
-            cHead.Location = new Point(P(20), P(404));
+            cHead.Location = new Point(P(20), P(494));
             Controls.Add(cHead);
 
-            FramePanel cFrame = UiKit.Frame(this, sc, 20, 426, 330, 116, Color.White);
+            FramePanel cFrame = UiKit.Frame(this, sc, 20, 516, 330, 116, Color.White);
             lstCodes = new ListBox();
             lstCodes.Location = new Point(P(8), P(6));
             lstCodes.Size = new Size(P(314), P(104));
@@ -262,10 +280,10 @@ namespace DshLauncher
             lHead.Text = "操作日志";
             lHead.ForeColor = Ui.Sub;
             lHead.Font = new Font("Microsoft YaHei UI", 9f);
-            lHead.Location = new Point(P(360), P(404));
+            lHead.Location = new Point(P(360), P(494));
             Controls.Add(lHead);
 
-            FramePanel lFrame = UiKit.Frame(this, sc, 360, 426, 360, 116, Color.White);
+            FramePanel lFrame = UiKit.Frame(this, sc, 360, 516, 360, 116, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -282,13 +300,13 @@ namespace DshLauncher
             lblMile = new Label();
             lblMile.AutoSize = false;
             lblMile.Size = new Size(P(700), P(22));
-            lblMile.Location = new Point(P(20), P(556));
+            lblMile.Location = new Point(P(20), P(646));
             lblMile.ForeColor = Ui.Ink;
             lblMile.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblMile.Text = "成功服务里程碑 · 加载中…";
             Controls.Add(lblMile);
 
-            FramePanel mFrame = UiKit.Frame(this, sc, 20, 582, 700, 132, Color.White);
+            FramePanel mFrame = UiKit.Frame(this, sc, 20, 672, 700, 132, Color.White);
             lstMile = new ListBox();
             lstMile.Location = new Point(P(8), P(6));
             lstMile.Size = new Size(P(684), P(120));
@@ -302,13 +320,13 @@ namespace DshLauncher
             lblMsg = new Label();
             lblMsg.AutoSize = false;
             lblMsg.Size = new Size(P(590), P(24));
-            lblMsg.Location = new Point(P(20), P(736));
+            lblMsg.Location = new Point(P(20), P(826));
             lblMsg.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblMsg.ForeColor = Ui.Green;
             lblMsg.Text = "";
             Controls.Add(lblMsg);
 
-            btnClose = UiKit.Ghost("关闭", sc, 630, 736, 90, 30);
+            btnClose = UiKit.Ghost("关闭", sc, 630, 826, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
@@ -501,8 +519,7 @@ namespace DshLauncher
             lblInfo.Text = "叫号：" + (notifyOn ? "开启" : "休息中（暂停叫号）") + " · 等待 " + wc + " / " + maxQ + " 人 · 优先票 " + pc + " 张";
             btnNotify.Text = notifyOn ? "暂停叫号（休息）" : "恢复叫号";
 
-            // 同时叫号最多 3 张：下拉可切换，按钮对选中那张操作
-            string pickedCur = CurrentTicket();
+            // 同时叫号最多 3 张，每张一行独立操作
             currents = new List<Dictionary<string, object>>();
             object curArrObj = o.ContainsKey("currents") ? o["currents"] : null;
             IEnumerable curArr = curArrObj as IEnumerable;
@@ -511,25 +528,26 @@ namespace DshLauncher
             {
                 Dictionary<string, object> cd = o["current"] as Dictionary<string, object>; if (cd != null) currents.Add(cd);
             }
-            currentTicketList = new List<string>();
-            cmbCurrent.BeginUpdate();
-            cmbCurrent.Items.Clear();
-            foreach (Dictionary<string, object> cd in currents)
+            lblCur.Text = "同时叫号（最多 3 人）：" + currents.Count + " 人";
+            curTicket = currents.Count > 0 ? RemoteQueue.Str(currents[0], "ticket", "") : "";
+            curState = currents.Count > 0 ? RemoteQueue.Str(currents[0], "state", "") : "";
+            for (int ci = 0; ci < 3; ci++)
             {
-                string tk = RemoteQueue.Str(cd, "ticket", "");
-                string stt = RemoteQueue.Str(cd, "state", "");
+                bool has = ci < currents.Count;
+                Dictionary<string, object> cd = has ? currents[ci] : null;
+                string tk = has ? RemoteQueue.Str(cd, "ticket", "") : "";
+                string stt = has ? RemoteQueue.Str(cd, "state", "") : "";
                 string stN = stt == "offered" ? "待响应" : stt == "responded" ? "待确认" : stt == "serving" ? "服务中" : stt;
-                currentTicketList.Add(tk);
-                cmbCurrent.Items.Add(tk + "  [" + stN + "]");
+                string nm = has ? RemoteQueue.Str(cd, "name", "") : "";
+                int rem = 0;
+                if (has && cd.ContainsKey("remainingMs")) { try { rem = (int)(Convert.ToInt64(cd["remainingMs"]) / 1000); } catch { } }
+                curLabels[ci].Text = has ? ("#" + (ci + 1) + " " + tk + "  [" + stN + "]" + (nm != "" ? "  " + nm : "") + (rem > 0 ? "  剩" + rem + "秒" : "")) : "";
+                curConfirms[ci].Visible = has;
+                curCompletes[ci].Visible = has;
+                curSkips[ci].Visible = has;
+                curConfirms[ci].Enabled = has && stt == "responded";
+                curCompletes[ci].Enabled = has && (stt == "serving" || stt == "offered");
             }
-            int sel = pickedCur == "" ? -1 : currentTicketList.IndexOf(pickedCur);
-            if (sel < 0 && currents.Count > 0) sel = 0;
-            cmbCurrent.SelectedIndex = sel;
-            cmbCurrent.EndUpdate();
-            curTicket = sel >= 0 ? currentTicketList[sel] : "";
-            curState = sel >= 0 ? RemoteQueue.Str(currents[sel], "state", "") : "";
-            lblCur.Text = "同时叫号：" + currents.Count + " / 3 人（下拉切换）";
-            lblCur.ForeColor = currents.Count > 0 ? Ui.Ink : Ui.Sub;
             btnConfirm.Enabled = curState == "responded";
             btnComplete.Enabled = curTicket != "";
             btnSkip.Enabled = curTicket != "";
