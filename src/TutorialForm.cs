@@ -611,7 +611,7 @@ namespace DshLauncher
             string s = ResolvePrompt();
             if (string.IsNullOrEmpty(s))
             {
-                MessageBox.Show(this, "请先在第 8 步点击「下载原71文件压缩包」，生成真实磁盘路径后再复制。", "破甲教程",
+                MessageBox.Show(this, "请先在第 7 步点击「下载原71文件压缩包」，生成真实磁盘路径后再复制。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -855,7 +855,7 @@ namespace DshLauncher
             if (string.IsNullOrEmpty(savedPath))
             {
                 lblStatus.ForeColor = Ui.Sub;
-                lblStatus.Text = "原71文件压缩包：未下载（第 8 步点击「下载原71文件压缩包」可下载到本地并校验）。";
+                lblStatus.Text = "原71文件压缩包：未下载（第 7 步点击「下载原71文件压缩包」可下载到本地并校验）。";
             }
             else
             {

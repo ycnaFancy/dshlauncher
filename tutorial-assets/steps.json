@@ -123,30 +123,8 @@
       }
     },
     {
-      "id": "06-more",
-      "order": 6,
-      "title": "打额外补丁",
-      "edition": [
-        "free",
-        "pro"
-      ],
-      "action": {
-        "type": "chat-prompt",
-        "target": "dsh",
-        "prompt": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲"
-      },
-      "promptRaw": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲",
-      "expected": "",
-      "notes": [],
-      "video": "",
-      "videoChapter": {
-        "index": 6,
-        "title": "打额外补丁"
-      }
-    },
-    {
       "id": "07-重启",
-      "order": 7,
+      "order": 6,
       "title": "重启",
       "edition": [
         "free",
@@ -161,13 +139,13 @@
       "notes": [],
       "video": "",
       "videoChapter": {
-        "index": 7,
+        "index": 6,
         "title": "重启"
       }
     },
     {
       "id": "08-分析",
-      "order": 8,
+      "order": 7,
       "title": "分析",
       "edition": [
         "free",
@@ -183,14 +161,14 @@
           "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
         ],
         "target": "dsh",
-        "prompt": "对比现在本机补丁和 @D:\\下载\\_Edge\\dsh-purge-1.1.71.zip ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库"
+        "prompt": "对比现在本机补丁和 @{{SAVED_PATH}} ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库"
       },
-      "promptRaw": "对比现在本机补丁和 @D:\\下载\\_Edge\\dsh-purge-1.1.71.zip ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库",
+      "promptRaw": "对比现在本机补丁和 @{{SAVED_PATH}} ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库",
       "expected": "",
       "notes": [],
       "video": "",
       "videoChapter": {
-        "index": 8,
+        "index": 7,
         "title": "分析"
       }
     }

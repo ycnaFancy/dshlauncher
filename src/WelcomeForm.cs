@@ -201,7 +201,7 @@ namespace DshLauncher
             qr.Size = new Size(P(136), P(136));
             qr.BackColor = Color.White;
             qr.SizeMode = PictureBoxSizeMode.Zoom;
-            try { qr.Image = Mascot.ResourceBitmap("qq-group"); } catch { }
+            try { qr.Image = Mascot.ResourceBitmap("qq-welcome"); } catch { }
             qrFrame.Controls.Add(qr);
             if (qr.Image == null)
             {
