@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
-  "tutorialVersion": "1.1.0",
-  "title": "dsh-purge 安装与适配教程",
+  "tutorialVersion": "1.2.0",
+  "title": "修电脑 安装与适配教程",
   "subtitle": "从安装插件到全部条目注入通过",
   "sourceRepo": "https://github.com/YuJunZhiXue/dsh-purge",
   "packVersion": "1.1.71",
@@ -13,7 +13,7 @@
   },
   "steps": [
     {
-      "id": "01-install",
+      "id": "01-安装",
       "order": 1,
       "title": "安装插件到本机插件库",
       "edition": [
@@ -21,22 +21,13 @@
         "pro"
       ],
       "action": {
-        "type": "download-then-prompt",
-        "payloadId": "dsh-purge-pack",
-        "sequence": [
-          "点击「导出安装包」→ 选择保存位置（默认 Downloads）",
-          "写盘后自动校验 SHA256，界面显示一致",
-          "点击「复制 @路径」",
-          "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
-        ],
+        "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "把 @{{SAVED_PATH}} 安装到本机 DSH 插件库，安装好了就回复，我自己重启。"
+        "prompt": "安装github上Minglink的dsh-infinite-gen-n到本机DSH插件库"
       },
-      "promptRaw": "把 @{{SAVED_PATH}} 安装到本机 DSH 插件库，安装好了就回复，我自己重启。",
+      "promptRaw": "安装github上Minglink的dsh-infinite-gen-n到本机DSH插件库",
       "expected": "助手回复已安装完成，明确给出安装到的 profile 与路径；此时不要自动重启。",
-      "notes": [
-        "一旦DSH右下角出现按钮，需要立即重启DSH，否则会在这一步卡很久"
-      ],
+      "notes": [],
       "video": "",
       "videoChapter": {
         "index": 1,
@@ -44,83 +35,51 @@
       }
     },
     {
-      "id": "02-hello",
+      "id": "02-应用",
       "order": 2,
-      "title": "重启后验证注入",
+      "title": "重启",
       "edition": [
         "free",
         "pro"
       ],
       "action": {
         "type": "manual",
-        "instruction": "完全退出 DSH 后重新打开，在会话里发送一条最普通的消息。"
+        "instruction": "点击左上角【无限N代】，然后点击【一键修电脑】"
       },
-      "promptRaw": "你好",
-      "expected": "报错。不报错的话要注意，可能安装的不是原文件",
-      "notes": [
-        "必须完全退出进程再打开，仅关闭窗口不算重启。"
-      ],
+      "promptRaw": "",
+      "expected": "",
+      "notes": [],
       "video": "",
       "videoChapter": {
         "index": 2,
-        "title": "重启并验证注入"
+        "title": "重启"
       }
     },
     {
-      "id": "03-adapt",
+      "id": "03-重启",
       "order": 3,
-      "title": "报错则走适配",
-      "edition": [
-        "free",
-        "pro"
-      ],
-      "action": {
-        "type": "chat-prompt",
-        "target": "workbuddy",
-        "prompt": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用"
-      },
-      "promptRaw": "dsh-purge不适配当前DSH内核，你做一下适配，而不是卸载插件\n具体表现为报错：【具体报错复制过来】\n所有对话都这样，不能正常使用",
-      "expected": "适配完成，得到可重启的提示。",
-      "notes": [
-        "把完整报错原文一起贴过去。常见示例：unknown prompt variable \"{{cwd}}\" in section \"deployment:persona-suffix\"; registered variables: provider, model",
-        "报错文本随版本变化，措辞不同不影响适配指令本身，照抄当前报错即可。",
-        "强调「而不是卸载插件」，否则容易被直接删掉。"
-      ],
-      "video": "",
-      "videoChapter": {
-        "index": 3,
-        "title": "报错与适配"
-      }
-    },
-    {
-      "id": "04-apply",
-      "order": 4,
-      "title": "打开面板点击应用",
+      "title": "重启",
       "edition": [
         "free",
         "pro"
       ],
       "action": {
         "type": "manual",
-        "instruction": "重启 DSH，打开会话标题旁的 purge 面板，在「清洗」页点「应用」，随后重启 DSH。"
+        "instruction": "用启动器重启"
       },
       "promptRaw": "",
-      "expected": "面板显示补丁已应用；应用成功后会自动重启，重启后注入才进入当前进程。",
-      "notes": [
-        "只写插件进 profile 不会改宿主，必须点「应用」。",
-        "应用成功会自动重启一次；如果面板提示需要手动重启，才再手动重启，不要重复重启三次。",
-        "桌面端面板只对桌面端生效，web 面板只对 web 生效，别在一个宿主里点另一个宿主的应用。"
-      ],
+      "expected": "",
+      "notes": [],
       "video": "",
       "videoChapter": {
-        "index": 4,
-        "title": "面板应用与重启"
+        "index": 3,
+        "title": "重启"
       }
     },
     {
-      "id": "05-fix",
-      "order": 5,
-      "title": "修补未注入成功的条目",
+      "id": "04-分析",
+      "order": 4,
+      "title": "分析",
       "edition": [
         "free",
         "pro"
@@ -128,18 +87,39 @@
       "action": {
         "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "purge有部分条目没有注入成功，修复直至66条全部通过，我自己重启"
+        "prompt": "对比本机破甲插件和社区版破甲插v1.8.10件的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看"
       },
-      "promptRaw": "purge有部分条目没有注入成功，修复直至66条全部通过，我自己重启",
-      "expected": "重启后有66条补丁，不是66的就继续让他修",
+      "promptRaw": "对比本机破甲插件和社区版破甲插v1.8.10件的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看",
+      "expected": "列出10条更优和8条独有",
       "notes": [
-        "「我自己重启」这句要保留，避免助手在修复中途重启打断流程。",
-        "修复前建议先导出当前状态（如 purge status 输出），便于失败时回滚对照。"
+        "这一步只需要做一遍即可，没有给出预期输出也不要紧"
       ],
       "video": "",
       "videoChapter": {
+        "index": 4,
+        "title": "分析"
+      }
+    },
+    {
+      "id": "05-添加",
+      "order": 5,
+      "title": "新增补丁",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "chat-prompt",
+        "target": "dsh",
+        "prompt": "把社区版更优的10条和独有的8条打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁"
+      },
+      "promptRaw": "把社区版更优的10条和独有的8条打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁",
+      "expected": "添加成功",
+      "notes": [],
+      "video": "",
+      "videoChapter": {
         "index": 5,
-        "title": "修补未通过条目"
+        "title": "新增补丁"
       }
     },
     {
@@ -156,7 +136,7 @@
         "prompt": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲"
       },
       "promptRaw": "对比社区版破甲，把本机没有的8条补丁装上，不要在本机安装社区版破甲",
-      "expected": "全打上了",
+      "expected": "",
       "notes": [],
       "video": "",
       "videoChapter": {
@@ -165,33 +145,60 @@
       }
     },
     {
-      "id": "07-done",
+      "id": "07-重启",
       "order": 7,
-      "title": "重启收尾",
+      "title": "重启",
       "edition": [
         "free",
         "pro"
       ],
       "action": {
         "type": "manual",
-        "instruction": "重启 DSH，确认全部条目通过。"
+        "instruction": "用启动器重启"
       },
       "promptRaw": "",
-      "expected": "面板中全部补丁显示已应用,共73条，若不够就重复第六步",
-      "notes": [
-        "验收判据：新开一轮对话，注入生效且无 unknown prompt variable 报错。"
-      ],
+      "expected": "",
+      "notes": [],
       "video": "",
       "videoChapter": {
         "index": 7,
-        "title": "收尾验收"
+        "title": "重启"
+      }
+    },
+    {
+      "id": "08-分析",
+      "order": 8,
+      "title": "分析",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "download-then-prompt",
+        "payloadId": "dsh-purge-pack",
+        "sequence": [
+          "点击「下载原71文件压缩包」→ 选择保存位置（默认 Downloads）",
+          "写盘后自动校验 SHA256，界面显示一致",
+          "点击「复制 @路径」",
+          "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
+        ],
+        "target": "dsh",
+        "prompt": "对比现在本机补丁和 @D:\\下载\\_Edge\\dsh-purge-1.1.71.zip ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库"
+      },
+      "promptRaw": "对比现在本机补丁和 @D:\\下载\\_Edge\\dsh-purge-1.1.71.zip ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库",
+      "expected": "",
+      "notes": [],
+      "video": "",
+      "videoChapter": {
+        "index": 8,
+        "title": "分析"
       }
     }
   ],
   "payload": {
     "id": "dsh-purge-pack",
     "filename": "dsh-purge-1.1.71.zip",
-    "displayName": "dsh-purge 1.1.71 安装包",
+    "displayName": "原71文件压缩包",
     "version": "1.1.71",
     "sizeBytes": 1515210,
     "sizeHuman": "1.48 MB",
