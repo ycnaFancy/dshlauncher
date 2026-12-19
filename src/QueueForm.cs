@@ -357,7 +357,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(560), P(716));
+            ClientSize = new Size(P(560), P(746));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -408,16 +408,16 @@ namespace DshLauncher
 
             lblPos = new Label();
             lblPos.AutoSize = false;
-            lblPos.Size = new Size(P(520), P(24));
+            lblPos.Size = new Size(P(520), P(54));
             lblPos.Location = new Point(P(20), P(140));
             lblPos.Font = new Font("Microsoft YaHei UI", 9.5f);
             lblPos.ForeColor = Ui.Sub;
             lblPos.Text = "正在连接排队服务…";
-            lblPos.AutoEllipsis = true;
+            lblPos.AutoEllipsis = false;
             Controls.Add(lblPos);
 
             Panel ruleMid = new Panel();
-            ruleMid.Location = new Point(P(20), P(174));
+            ruleMid.Location = new Point(P(20), P(204));
             ruleMid.Size = new Size(P(520), 1);
             ruleMid.BackColor = Ui.Hair;
             Controls.Add(ruleMid);
@@ -428,10 +428,10 @@ namespace DshLauncher
             nameHead.Text = "昵称（可选）";
             nameHead.ForeColor = Ui.Sub;
             nameHead.Font = new Font("Microsoft YaHei UI", 9f);
-            nameHead.Location = new Point(P(20), P(190));
+            nameHead.Location = new Point(P(20), P(220));
             Controls.Add(nameHead);
 
-            txtName = UiKit.LineInput(this, sc, 20, 210, 140, 30);
+            txtName = UiKit.LineInput(this, sc, 20, 240, 140, 30);
             txtName.Text = Ini.Get("queue_name", "");
 
             lblCodeHint = new Label();
@@ -439,19 +439,19 @@ namespace DshLauncher
             lblCodeHint.Text = "插队码（找群主领取，没有留空）";
             lblCodeHint.ForeColor = Ui.Sub;
             lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
-            lblCodeHint.Location = new Point(P(172), P(190));
+            lblCodeHint.Location = new Point(P(172), P(220));
             Controls.Add(lblCodeHint);
 
-            txtCode = UiKit.LineInput(this, sc, 172, 210, 150, 30);
+            txtCode = UiKit.LineInput(this, sc, 172, 240, 150, 30);
             txtCode.CharacterCasing = CharacterCasing.Upper;
 
             // v2 时段选择：三个独立时段（p1 上午 / p2 下午 / p3 晚间），状态来自 status.snapshot.periods
             btnP1 = MakeBtn("上午", 0, 0, 160);
             btnP2 = MakeBtn("下午", 0, 0, 160);
             btnP3 = MakeBtn("晚间", 0, 0, 160);
-            btnP1.Location = new Point(P(20), P(250));
-            btnP2.Location = new Point(P(193), P(250));
-            btnP3.Location = new Point(P(366), P(250));
+            btnP1.Location = new Point(P(20), P(280));
+            btnP2.Location = new Point(P(193), P(280));
+            btnP3.Location = new Point(P(366), P(280));
             btnP1.Size = new Size(P(160), P(32));
             btnP2.Size = new Size(P(160), P(32));
             btnP3.Size = new Size(P(160), P(32));
@@ -462,21 +462,21 @@ namespace DshLauncher
             Controls.Add(btnP2);
             Controls.Add(btnP3);
 
-            btnJoin = UiKit.Primary("加入排队", sc, 20, 296, 140, 32);
+            btnJoin = UiKit.Primary("加入排队", sc, 20, 326, 140, 32);
             btnJoin.Click += (o, e) => DoJoin();
             Controls.Add(btnJoin);
 
-            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 296, 170, 32);
+            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 326, 170, 32);
             btnRespond.Enabled = false;
             btnRespond.Click += (o, e) => DoRespond();
             Controls.Add(btnRespond);
 
-            btnLeave = UiKit.Ghost("取消排队", sc, 350, 296, 100, 32);
+            btnLeave = UiKit.Ghost("取消排队", sc, 350, 326, 100, 32);
             btnLeave.Enabled = false;
             btnLeave.Click += (o, e) => DoLeave();
             Controls.Add(btnLeave);
 
-            btnReclaim = UiKit.Primary("恢复原位置", sc, 170, 296, 170, 32);
+            btnReclaim = UiKit.Primary("恢复原位置", sc, 170, 326, 170, 32);
             btnReclaim.Enabled = false;
             btnReclaim.Visible = false;
             btnReclaim.Click += (o, e) => DoReclaim();
@@ -485,7 +485,7 @@ namespace DshLauncher
             lblHint = new Label();
             lblHint.AutoSize = false;
             lblHint.Size = new Size(P(520), P(22));
-            lblHint.Location = new Point(P(20), P(340));
+            lblHint.Location = new Point(P(20), P(370));
             lblHint.ForeColor = Ui.Red;
             lblHint.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblHint.Text = "";
@@ -493,7 +493,7 @@ namespace DshLauncher
             Controls.Add(lblHint);
 
             // 日志区：白底发丝线框
-            FramePanel logFrame = UiKit.Frame(this, sc, 20, 368, 520, 130, Color.White);
+            FramePanel logFrame = UiKit.Frame(this, sc, 20, 398, 520, 130, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -511,13 +511,13 @@ namespace DshLauncher
             lblMile = new Label();
             lblMile.AutoSize = false;
             lblMile.Size = new Size(P(520), P(22));
-            lblMile.Location = new Point(P(20), P(506));
+            lblMile.Location = new Point(P(20), P(536));
             lblMile.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
             lblMile.ForeColor = Ui.Ink;
             lblMile.Text = "成功服务里程碑 · 加载中…";
             Controls.Add(lblMile);
 
-            FramePanel mileFrame = UiKit.Frame(this, sc, 20, 532, 520, 112, Color.White);
+            FramePanel mileFrame = UiKit.Frame(this, sc, 20, 562, 520, 112, Color.White);
             txtMile = new TextBox();
             txtMile.Multiline = true;
             txtMile.ReadOnly = true;
@@ -531,14 +531,14 @@ namespace DshLauncher
             txtMile.Size = new Size(P(498), P(96));
             mileFrame.Controls.Add(txtMile);
 
-            btnClose = UiKit.Ghost("关闭", sc, 450, 660, 90, 30);
+            btnClose = UiKit.Ghost("关闭", sc, 450, 690, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
 #if ADMIN_BUILD
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
-                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 660, 110, 30);
+                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 690, 110, 30);
                 btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(this); };
                 Controls.Add(btnAdmin);
             }
@@ -797,7 +797,7 @@ namespace DshLauncher
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
                         AppendLog("请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
-                        lblHint.Text = "请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
+                        lblHint.Text = "请立即QQ私聊群主发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
                         lblHint.ForeColor = Ui.Green;
                     }
                     else
@@ -1118,7 +1118,7 @@ namespace DshLauncher
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
-                    st == "responded" ? "请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
+                    st == "responded" ? "请立即QQ私聊群主发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
                     turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;

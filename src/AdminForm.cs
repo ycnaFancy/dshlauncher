@@ -73,6 +73,7 @@ namespace DshLauncher
         Button btnRevoke;
         Button btnClose;
         System.Windows.Forms.Timer tick;
+        System.Windows.Forms.Timer svcTick;
         bool polling;
         bool notifyOn = true;
         string curTicket = "";
@@ -334,13 +335,36 @@ namespace DshLauncher
             tick.Interval = 2000;
             tick.Tick += (o, e) => { PollOnce(); };
             tick.Start();
+            // 服务时长每秒本地累加，不等轮询，三张票各自实时显示
+            svcTick = new System.Windows.Forms.Timer();
+            svcTick.Interval = 1000;
+            svcTick.Tick += (o, e) => { UpdateServingDurations(); };
+            svcTick.Start();
             Shown += (o, e) => { AppendLog("已连接排队服务"); PollOnce(); };
-            FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } lock (Gate) { if (instance == this) instance = null; } };
+            FormClosed += (o, e) => { if (tick != null) { tick.Stop(); tick.Dispose(); } if (svcTick != null) { svcTick.Stop(); svcTick.Dispose(); } lock (Gate) { if (instance == this) instance = null; } };
         }
 
         void AppendLog(string s)
         {
             txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine);
+        }
+
+        // 每秒刷新三张票的服务时长（基于服务端返回的 servingBaseAt 本地累加，不额外请求）
+        void UpdateServingDurations()
+        {
+            if (IsDisposed) return;
+            for (int ci = 0; ci < 3 && ci < currents.Count; ci++)
+            {
+                Dictionary<string, object> cd = currents[ci];
+                if (RemoteQueue.Str(cd, "state", "") != "serving" || !cd.ContainsKey("servingBaseAt")) continue;
+                long baseAt = 0;
+                try { baseAt = Convert.ToInt64(cd["servingBaseAt"]); } catch { }
+                if (baseAt <= 0) continue;
+                long elapsed = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - baseAt);
+                string tk = RemoteQueue.Str(cd, "ticket", "");
+                string nm = RemoteQueue.Str(cd, "name", "");
+                curLabels[ci].Text = "#" + (ci + 1) + " " + tk + "  [服务中]" + (nm != "" ? "  " + nm : "") + "  · 服务时长 " + FmtDur(elapsed);
+            }
         }
 
         void SetMsg(string s, bool bad)
@@ -541,7 +565,14 @@ namespace DshLauncher
                 string nm = has ? RemoteQueue.Str(cd, "name", "") : "";
                 int rem = 0;
                 if (has && cd.ContainsKey("remainingMs")) { try { rem = (int)(Convert.ToInt64(cd["remainingMs"]) / 1000); } catch { } }
-                curLabels[ci].Text = has ? ("#" + (ci + 1) + " " + tk + "  [" + stN + "]" + (nm != "" ? "  " + nm : "") + (rem > 0 ? "  剩" + rem + "秒" : "")) : "";
+                string svc = "";
+                if (has && stt == "serving" && cd.ContainsKey("servingBaseAt"))
+                {
+                    long baseAt = 0;
+                    try { baseAt = Convert.ToInt64(cd["servingBaseAt"]); } catch { }
+                    if (baseAt > 0) svc = "  · 服务时长 " + FmtDur(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - baseAt));
+                }
+                curLabels[ci].Text = has ? ("#" + (ci + 1) + " " + tk + "  [" + stN + "]" + (nm != "" ? "  " + nm : "") + (rem > 0 ? "  剩" + rem + "秒" : "") + svc) : "";
                 curConfirms[ci].Visible = has;
                 curCompletes[ci].Visible = has;
                 curSkips[ci].Visible = has;
