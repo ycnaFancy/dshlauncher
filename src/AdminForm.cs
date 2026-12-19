@@ -54,6 +54,9 @@ namespace DshLauncher
             }
         }
         Label lblCur;
+        ComboBox cmbCurrent;
+        List<string> currentTicketList = new List<string>();
+        List<Dictionary<string, object>> currents = new List<Dictionary<string, object>>();
         Label lblMsg;
         ListBox lstQueue;
         ListBox lstCodes;
@@ -71,6 +74,7 @@ namespace DshLauncher
         bool polling;
         bool notifyOn = true;
         string curTicket = "";
+        string CurrentTicket() { return cmbCurrent != null && cmbCurrent.SelectedIndex >= 0 && cmbCurrent.SelectedIndex < currentTicketList.Count ? currentTicketList[cmbCurrent.SelectedIndex] : ""; }
         string curState = "";
         string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
@@ -173,13 +177,13 @@ namespace DshLauncher
             }
 
             btnConfirm = UiKit.Primary("确认接入（二次响应）", sc, 20, 130, 160, 30);
-            btnConfirm.Click += (o, e) => Post("/api/admin/confirm", "{}");
+            btnConfirm.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/confirm", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnConfirm);
             btnComplete = UiKit.Ghost("完成并叫下一位", sc, 190, 130, 140, 30);
-            btnComplete.Click += (o, e) => Post("/api/admin/complete", "{}");
+            btnComplete.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/complete", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnComplete);
             btnSkip = UiKit.Ghost("跳过当前", sc, 340, 130, 90, 30);
-            btnSkip.Click += (o, e) => Post("/api/admin/skip", "{}");
+            btnSkip.Click += (o, e) => { string t = CurrentTicket(); if (t == "") { SetMsg("请先选中一张当前叫号", true); return; } Post("/api/admin/skip", "{\"ticket\":" + RemoteQueue.Quote(t) + "}"); };
             Controls.Add(btnSkip);
             btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 130, 160, 30);
             btnNotify.Click += (o, e) => ToggleNotify();
@@ -196,6 +200,13 @@ namespace DshLauncher
             lblCur.ForeColor = Ui.Ink;
             lblCur.Text = "当前叫号：无";
             Controls.Add(lblCur);
+
+            cmbCurrent = new ComboBox();
+            cmbCurrent.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbCurrent.Font = new Font("Microsoft YaHei UI", 9.5f);
+            cmbCurrent.Location = new Point(P(400), P(170));
+            cmbCurrent.Size = new Size(P(320), P(26));
+            Controls.Add(cmbCurrent);
 
             Label qHead = new Label();
             qHead.AutoSize = true;
@@ -490,41 +501,35 @@ namespace DshLauncher
             lblInfo.Text = "叫号：" + (notifyOn ? "开启" : "休息中（暂停叫号）") + " · 等待 " + wc + " / " + maxQ + " 人 · 优先票 " + pc + " 张";
             btnNotify.Text = notifyOn ? "暂停叫号（休息）" : "恢复叫号";
 
-            Dictionary<string, object> cur = null;
-            if (o.ContainsKey("current") && o["current"] != null) cur = o["current"] as Dictionary<string, object>;
-            if (cur != null)
+            // 同时叫号最多 3 张：下拉可切换，按钮对选中那张操作
+            string pickedCur = CurrentTicket();
+            currents = new List<Dictionary<string, object>>();
+            object curArrObj = o.ContainsKey("currents") ? o["currents"] : null;
+            IEnumerable curArr = curArrObj as IEnumerable;
+            if (curArr != null) foreach (object ci2 in curArr) { Dictionary<string, object> cd = ci2 as Dictionary<string, object>; if (cd != null) currents.Add(cd); }
+            if (currents.Count == 0 && o.ContainsKey("current") && o["current"] != null)
             {
-                curTicket = RemoteQueue.Str(cur, "ticket", "");
-                curState = RemoteQueue.Str(cur, "state", "");
-                string stName = curState == "offered" ? "已叫号，等待客户端响应" : curState == "responded" ? "客户端已响应，等待你确认接入" : curState == "serving" ? "已确认，服务中" : curState;
-                int rem = 0;
-                if (cur.ContainsKey("remainingMs")) { try { rem = (int)(Convert.ToInt64(cur["remainingMs"]) / 1000); } catch { } }
-                string nm = RemoteQueue.Str(cur, "name", "");
-                string extra = "";
-                if (curState == "serving")
-                {
-                    long baseAt = 0;
-                    if (cur.ContainsKey("servingBaseAt")) { try { baseAt = Convert.ToInt64(cur["servingBaseAt"]); } catch { } }
-                    long lim = RemoteQueue.Int(cur, "servingLimitSeconds", 0);
-                    if (baseAt > 0)
-                    {
-                        long elapsed = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - baseAt);
-                        extra = " · 服务时长 " + FmtDur(elapsed) + (lim > 0 ? " / 上限 " + (lim / 60) + " 分钟" : "");
-                    }
-                }
-                else if (rem > 0)
-                {
-                    extra = " · 剩余 " + rem + " 秒";
-                }
-                lblCur.Text = "当前叫号：" + curTicket + (nm != "" ? "（" + nm + "）" : "") + " · " + stName + extra;
-                lblCur.ForeColor = curState == "responded" ? Color.FromArgb(0x9A, 0x6A, 0x00) : Ui.Ink;
+                Dictionary<string, object> cd = o["current"] as Dictionary<string, object>; if (cd != null) currents.Add(cd);
             }
-            else
+            currentTicketList = new List<string>();
+            cmbCurrent.BeginUpdate();
+            cmbCurrent.Items.Clear();
+            foreach (Dictionary<string, object> cd in currents)
             {
-                curTicket = ""; curState = "";
-                lblCur.Text = "当前叫号：无（空闲）";
-                lblCur.ForeColor = Ui.Ink;
+                string tk = RemoteQueue.Str(cd, "ticket", "");
+                string stt = RemoteQueue.Str(cd, "state", "");
+                string stN = stt == "offered" ? "待响应" : stt == "responded" ? "待确认" : stt == "serving" ? "服务中" : stt;
+                currentTicketList.Add(tk);
+                cmbCurrent.Items.Add(tk + "  [" + stN + "]");
             }
+            int sel = pickedCur == "" ? -1 : currentTicketList.IndexOf(pickedCur);
+            if (sel < 0 && currents.Count > 0) sel = 0;
+            cmbCurrent.SelectedIndex = sel;
+            cmbCurrent.EndUpdate();
+            curTicket = sel >= 0 ? currentTicketList[sel] : "";
+            curState = sel >= 0 ? RemoteQueue.Str(currents[sel], "state", "") : "";
+            lblCur.Text = "同时叫号：" + currents.Count + " / 3 人（下拉切换）";
+            lblCur.ForeColor = currents.Count > 0 ? Ui.Ink : Ui.Sub;
             btnConfirm.Enabled = curState == "responded";
             btnComplete.Enabled = curTicket != "";
             btnSkip.Enabled = curTicket != "";
