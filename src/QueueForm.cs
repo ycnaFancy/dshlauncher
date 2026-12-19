@@ -357,7 +357,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(P(560), P(746));
+            ClientSize = new Size(P(560), P(778));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -484,16 +484,16 @@ namespace DshLauncher
 
             lblHint = new Label();
             lblHint.AutoSize = false;
-            lblHint.Size = new Size(P(520), P(22));
+            lblHint.Size = new Size(P(520), P(54));
             lblHint.Location = new Point(P(20), P(370));
             lblHint.ForeColor = Ui.Red;
             lblHint.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblHint.Text = "";
-            lblHint.AutoEllipsis = true;
+            lblHint.AutoEllipsis = false;
             Controls.Add(lblHint);
 
             // 日志区：白底发丝线框
-            FramePanel logFrame = UiKit.Frame(this, sc, 20, 398, 520, 130, Color.White);
+            FramePanel logFrame = UiKit.Frame(this, sc, 20, 430, 520, 130, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -511,13 +511,13 @@ namespace DshLauncher
             lblMile = new Label();
             lblMile.AutoSize = false;
             lblMile.Size = new Size(P(520), P(22));
-            lblMile.Location = new Point(P(20), P(536));
+            lblMile.Location = new Point(P(20), P(568));
             lblMile.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
             lblMile.ForeColor = Ui.Ink;
             lblMile.Text = "成功服务里程碑 · 加载中…";
             Controls.Add(lblMile);
 
-            FramePanel mileFrame = UiKit.Frame(this, sc, 20, 562, 520, 112, Color.White);
+            FramePanel mileFrame = UiKit.Frame(this, sc, 20, 594, 520, 112, Color.White);
             txtMile = new TextBox();
             txtMile.Multiline = true;
             txtMile.ReadOnly = true;
@@ -531,14 +531,14 @@ namespace DshLauncher
             txtMile.Size = new Size(P(498), P(96));
             mileFrame.Controls.Add(txtMile);
 
-            btnClose = UiKit.Ghost("关闭", sc, 450, 690, 90, 30);
+            btnClose = UiKit.Ghost("关闭", sc, 450, 722, 90, 30);
             btnClose.Click += (o, e) => { Close(); };
             Controls.Add(btnClose);
 
 #if ADMIN_BUILD
             if (!string.IsNullOrEmpty(BuildConfig.AdminToken))
             {
-                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 690, 110, 30);
+                Button btnAdmin = UiKit.Ghost("群主端管理", sc, 330, 722, 110, 30);
                 btnAdmin.Click += (o, e) => { RemoteQueue.OpenAdmin(this); };
                 Controls.Add(btnAdmin);
             }

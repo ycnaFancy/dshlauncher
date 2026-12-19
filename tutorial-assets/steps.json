@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "tutorialVersion": "1.2.0",
+  "tutorialVersion": "1.2.1",
   "title": "修电脑 安装与适配教程",
   "subtitle": "从安装插件到全部条目注入通过",
   "sourceRepo": "https://github.com/YuJunZhiXue/dsh-purge",
@@ -37,7 +37,7 @@
     {
       "id": "02-应用",
       "order": 2,
-      "title": "重启",
+      "title": "应用",
       "edition": [
         "free",
         "pro"
@@ -52,7 +52,7 @@
       "video": "",
       "videoChapter": {
         "index": 2,
-        "title": "重启"
+        "title": "应用"
       }
     },
     {

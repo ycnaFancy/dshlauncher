@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.26.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.26.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.27.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.27.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.26";
+        public const string Ver = "v5.9.27";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -64,23 +64,33 @@ namespace DshLauncher
             catch (Exception ex) { Log.W("无法创建 profile 目录 " + ProfileDir + "：" + ex.Message, Log.KindBad); return false; }
         }
 
-        // 看门狗脚本已作为资源嵌进 exe。这里只在文件缺失（或空文件）时释放一份，
-        // 已有的外部文件不动 —— 方便改了脚本直接替换、不用重编译。
+        // 看门狗脚本已作为资源嵌进 exe。旧版本脚本每 90 秒重新注入
+        // overflow-y:hidden，会让用户对话偶尔无法滚动，必须随 exe 升级；
+        // 没有版本标记的已有脚本先备份再覆盖，新版本脚本仍允许用户改后保留。
         public static bool EnsureGuardFile()
         {
+            const string Marker = "GUARD_SCRIPT_VERSION = 2026-12-19-flowfix";
             try
             {
-                if (File.Exists(GuardFile) && new FileInfo(GuardFile).Length > 0) return true;
+                byte[] embedded;
                 using (Stream st = typeof(Cfg).Assembly.GetManifestResourceStream("mem-guard.mjs"))
                 {
                     if (st == null) return false;
-                    using (FileStream fs = new FileStream(GuardFile, FileMode.Create, FileAccess.Write))
+                    using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
                     {
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = st.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, n);
+                        st.CopyTo(ms);
+                        embedded = ms.ToArray();
                     }
                 }
+                if (File.Exists(GuardFile))
+                {
+                    string existing = "";
+                    try { existing = File.ReadAllText(GuardFile); } catch { }
+                    if (existing.IndexOf(Marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                    string bak = GuardFile + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                    try { File.Copy(GuardFile, bak, true); Log.W("旧版 mem-guard.mjs 已备份到 " + Path.GetFileName(bak), Log.KindNormal); } catch { }
+                }
+                File.WriteAllBytes(GuardFile, embedded);
                 return true;
             }
             catch { return false; }
@@ -2209,6 +2219,9 @@ namespace DshLauncher
                     Log.W("mem-guard skipped: " + Cfg.GuardFile + " not found", Log.KindDim);
                     return;
                 }
+                // 旧版脚本可能还在内存里每 90 秒重新注入 overflow-y:hidden，
+                // 文件升级后必须把旧进程一起换掉，否则用户仍会遇到对话不能滚动。
+                Procs.KillGuard();
                 string node = Procs.ResolveNode();
                 if (node == null)
                 {

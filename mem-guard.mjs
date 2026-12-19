@@ -1,3 +1,4 @@
+// GUARD_SCRIPT_VERSION = 2026-12-19-flowfix
 // mem-guard.mjs - Electron desktop renderer memory reclaimer
 // Usage:
 //   node mem-guard.mjs --cdp 9439 [--interval 90] [--once] [--log <file>]
@@ -154,7 +155,7 @@ const stateByTarget = new Map();
 function stateOf(target) {
   const key = target.id || target.webSocketDebuggerUrl;
   let s = stateByTarget.get(key);
-  if (!s) { s = { lastHeap: -1, lastReclaimAt: 0, rounds: 0 }; stateByTarget.set(key, s); }
+  if (!s) { s = { lastHeap: -1, lastReclaimAt: 0, rounds: 0, flowBoot: false }; stateByTarget.set(key, s); }
   return s;
 }
 
@@ -204,16 +205,33 @@ const FLOW_EXPR = [
   '}())',
 ].join('');
 
-// Cleanup counterpart used when flattening is disabled. Removes a style left by an
-// older guard in the current renderer so the fix takes effect without reloading DSH.
-const FLOW_CLEANUP_EXPR = [
+// Cleanup counterpart used when flattening is disabled. Removes BOTH the old guard's
+// style and the dsh-flow-flatten plugin's style, then pins inline overflow-y:auto
+// !important so a later plugin re-injection cannot win the cascade. The same source
+// is registered as a new-document script, so a DSH reload cannot bring the bug back.
+const FLOW_RESTORE_FN = [
   '(function () {',
-  '  var el = document.getElementById(\'' + FLOW_STYLE_ID + '\');',
-  '  if (el && el.parentNode) el.parentNode.removeChild(el);',
-  '  var sc = document.querySelector(\'[data-conversation-scroll]\');',
-  '  return { removed: !!el, ov: sc ? getComputedStyle(sc).overflowY : null, sh: sc ? sc.scrollHeight : 0, ch: sc ? sc.clientHeight : 0 };',
-  '}())',
+  '  var ids = [\'' + FLOW_STYLE_ID + '\', \'dsh-flow-flatten-style\'];',
+  '  var removed = 0;',
+  '  for (var i = 0; i < ids.length; i++) {',
+  '    var el = document.getElementById(ids[i]);',
+  '    if (el) { if (el.parentNode) el.parentNode.removeChild(el); removed++; }',
+  '  }',
+  '  var root = document.documentElement;',
+  '  var attrs = [\'data-dsh-flow-flatten\', \'data-dsh-flow-flatten-ov\', \'data-dsh-flow-flatten-h\'];',
+  '  if (root) for (var j = 0; j < attrs.length; j++) if (root.hasAttribute(attrs[j])) root.removeAttribute(attrs[j]);',
+  '  var sc = document.querySelectorAll(\'[data-conversation-scroll]\');',
+  '  for (var k = 0; k < sc.length; k++) {',
+  '    var box = sc[k];',
+  '    if (box.style.getPropertyValue(\'overflow-y\') !== \'auto\' || box.style.getPropertyPriority(\'overflow-y\') !== \'important\')',
+  '      box.style.setProperty(\'overflow-y\', \'auto\', \'important\');',
+  '  }',
+  '  return { removed: removed, count: sc.length };',
+  '})',
 ].join('');
+const FLOW_CLEANUP_EXPR = FLOW_RESTORE_FN + '()';
+const FLOW_BOOT_EXPR = '(function () { var restore = ' + FLOW_RESTORE_FN +
+  '; restore(); setInterval(function () { try { restore(); } catch (e) {} }, 1000); })();';
 
 async function installFlowCss(ws, id) {
   const r = await cdpCall(ws, id, 'Runtime.evaluate', { expression: FLOW_EXPR, returnByValue: true });
@@ -351,7 +369,14 @@ async function reclaim(target, port) {
     var flow = null;
     try { flow = FLOW_FLATTEN ? await installFlowCss(ws, ++id) : await cleanupFlowCss(ws, ++id); }
     catch (e) { log('flow css failed: ' + e.message); }
-    if (flow) log(FLOW_FLATTEN ? 'flow css ok ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch : 'flow css cleanup removed=' + !!flow.removed + ' ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch);
+    if (flow) log(FLOW_FLATTEN ? 'flow css ok ov=' + flow.ov + ' sh=' + flow.sh + ' ch=' + flow.ch : 'flow css cleanup removed=' + flow.removed + ' n=' + flow.count);
+    if (!FLOW_FLATTEN && !st.flowBoot) {
+      try {
+        await cdpCall(ws, ++id, 'Page.enable');
+        const boot = await cdpCall(ws, ++id, 'Page.addScriptToEvaluateOnNewDocument', { source: FLOW_BOOT_EXPR });
+        if (boot && boot.identifier) { st.flowBoot = true; log('flow boot installed id=' + boot.identifier); }
+      } catch (e) { log('flow boot install failed: ' + e.message); }
+    }
     const before = await usedHeap(ws, ++id);
     const sinceLast = st.lastReclaimAt ? Date.now() - st.lastReclaimAt : Infinity;
     const overdue = FORCE_EVERY > 0 && sinceLast >= FORCE_EVERY;
