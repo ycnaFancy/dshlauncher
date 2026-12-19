@@ -796,8 +796,8 @@ namespace DshLauncher
                 {
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
-                        AppendLog("已响应，请立即 QQ 私聊群主，不要加好友，发远程码");
-                        lblHint.Text = "请立即 QQ 私聊群主，不要加好友，发远程码";
+                        AppendLog("请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
+                        lblHint.Text = "请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
                         lblHint.ForeColor = Ui.Green;
                     }
                     else
@@ -1109,7 +1109,7 @@ namespace DshLauncher
                 if (st == "responded" && lastState != "responded")
                 {
                     deadline = remMs >= 0 ? now.AddMilliseconds(remMs) : now.AddSeconds(turn);
-                    AppendLog("已响应，等待群主确认接入");
+                    AppendLog("请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
                 }
                 // 每次轮询都用服务端剩余时间校准，避免关窗重开/时钟漂移
                 if ((st == "offered" || st == "responded") && remMs >= 0) deadline = now.AddMilliseconds(remMs);
@@ -1118,7 +1118,7 @@ namespace DshLauncher
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
-                    st == "responded" ? "请立即 QQ 私聊群主，不要加好友，发远程码；请在 " + rem + " 秒内保持在线。" :
+                    st == "responded" ? "请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
                     turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;
