@@ -466,21 +466,21 @@ namespace DshLauncher
 
             lblPackHead = new Label();
             lblPackHead.AutoSize = true;
-            lblPackHead.Text = "安装包（从 Release / 镜像下载，校验 SHA256）";
+            lblPackHead.Text = "原71文件压缩包（从 Release / 镜像下载，校验 SHA256）";
             lblPackHead.Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
             lblPackHead.ForeColor = Ui.Sub;
             lblPackHead.Location = new Point(P(20), P(460));
             card.Controls.Add(lblPackHead);
 
-            btnExport = UiKit.Ghost("下载安装包", sc, 20, 480, 110, 28);
+            btnExport = UiKit.Ghost("下载原71文件压缩包", sc, 20, 480, 140, 28);
             btnExport.Click += (o, e) => ExportPack();
             card.Controls.Add(btnExport);
 
-            btnCopyAt = UiKit.Ghost("复制 @路径", sc, 140, 480, 106, 28);
+            btnCopyAt = UiKit.Ghost("复制 @路径", sc, 168, 480, 106, 28);
             btnCopyAt.Click += (o, e) => CopyAtPath();
             card.Controls.Add(btnCopyAt);
 
-            btnOpenFolder = UiKit.Ghost("打开所在目录", sc, 256, 480, 118, 28);
+            btnOpenFolder = UiKit.Ghost("打开所在目录", sc, 282, 480, 118, 28);
             btnOpenFolder.Click += (o, e) => OpenFolder();
             card.Controls.Add(btnOpenFolder);
 
@@ -568,7 +568,7 @@ namespace DshLauncher
                 lblNotes.Text = sb.ToString();
             }
 
-            // 第一步才有安装包相关按钮
+            // 安装包按钮只在带 download-then-prompt 的步骤显示（当前为第 8 步）
             bool isInstall = st.ActionType == "download-then-prompt";
             btnExport.Visible = isInstall;
             btnCopyAt.Visible = isInstall;
@@ -611,7 +611,7 @@ namespace DshLauncher
             string s = ResolvePrompt();
             if (string.IsNullOrEmpty(s))
             {
-                MessageBox.Show(this, "请先在第 1 步点击「下载安装包」，生成真实磁盘路径后再复制。", "破甲教程",
+                MessageBox.Show(this, "请先在第 8 步点击「下载原71文件压缩包」，生成真实磁盘路径后再复制。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -624,7 +624,7 @@ namespace DshLauncher
         {
             if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
             {
-                MessageBox.Show(this, "还没有下载安装包，请先点击「下载安装包」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载原71文件压缩包，请先点击「下载原71文件压缩包」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -637,7 +637,7 @@ namespace DshLauncher
         {
             if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
             {
-                MessageBox.Show(this, "还没有下载安装包，请先点击「下载安装包」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载原71文件压缩包，请先点击「下载原71文件压缩包」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -695,7 +695,7 @@ namespace DshLauncher
             string target;
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
-                dlg.Title = "保存 dsh-purge 安装包";
+                dlg.Title = "保存原71文件压缩包";
                 dlg.FileName = name;
                 dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
                 dlg.InitialDirectory = dir;
@@ -725,7 +725,7 @@ namespace DshLauncher
             btnCopyAt.Enabled = false;
             btnOpenFolder.Enabled = false;
             lblStatus.ForeColor = Ui.Sub;
-            lblStatus.Text = "正在下载安装包…";
+            lblStatus.Text = "正在下载原71文件压缩包…";
             List<string> urls = new List<string>(data.Pack.DownloadUrls);
             string dirTmp = Path.GetDirectoryName(target);
             string tmp = Path.Combine(dirTmp, name + ".part-" + Environment.TickCount);
@@ -750,8 +750,8 @@ namespace DshLauncher
                                     {
                                         if (lblStatus.IsDisposed) return;
                                         lblStatus.Text = total > 0
-                                            ? ("正在下载安装包… " + (done / 1024) + " / " + (total / 1024) + " KB")
-                                            : ("正在下载安装包… " + (done / 1024) + " KB");
+                                            ? ("正在下载原71文件压缩包… " + (done / 1024) + " / " + (total / 1024) + " KB")
+                                            : ("正在下载原71文件压缩包… " + (done / 1024) + " KB");
                                     }));
                                 }
                                 catch { }
@@ -843,7 +843,7 @@ namespace DshLauncher
             string shown = st.PromptRaw ?? "";
             if (hasPrompt && shown.Contains("{{SAVED_PATH}}"))
             {
-                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「下载安装包」，路径会自动填入>" : savedPath);
+                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「下载原71文件压缩包」，路径会自动填入>" : savedPath);
             }
             if (hasPrompt) { txtPrompt.Text = shown; txtPrompt.ForeColor = Ui.Ink; }
             else { txtPrompt.Text = string.IsNullOrEmpty(st.Instruction) ? "（本步无需发送消息）" : st.Instruction; txtPrompt.ForeColor = Ui.Grey; }
@@ -855,12 +855,12 @@ namespace DshLauncher
             if (string.IsNullOrEmpty(savedPath))
             {
                 lblStatus.ForeColor = Ui.Sub;
-                lblStatus.Text = "安装包：未下载（第 1 步点击「下载安装包」可下载到本地并校验）。";
+                lblStatus.Text = "原71文件压缩包：未下载（第 8 步点击「下载原71文件压缩包」可下载到本地并校验）。";
             }
             else
             {
                 lblStatus.ForeColor = Ui.Green;
-                lblStatus.Text = "安装包：" + savedPath;
+                lblStatus.Text = "原71文件压缩包：" + savedPath;
             }
         }
 

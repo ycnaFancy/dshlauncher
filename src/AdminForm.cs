@@ -65,6 +65,7 @@ namespace DshLauncher
         Button btnPrioritize;
         Button btnGen;
         Button btnRefresh;
+        Button btnRevoke;
         Button btnClose;
         System.Windows.Forms.Timer tick;
         bool polling;
@@ -73,6 +74,7 @@ namespace DshLauncher
         string curState = "";
         string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
+        List<Dictionary<string, object>> codes = new List<Dictionary<string, object>>();
         List<Dictionary<string, object>> periods = new List<Dictionary<string, object>>();
         Label lblMile;
         ListBox lstMile;
@@ -220,6 +222,10 @@ namespace DshLauncher
             btnRefresh = UiKit.Ghost("刷新", sc, 210, 366, 80, 30);
             btnRefresh.Click += (o, e) => { PollOnce(); };
             Controls.Add(btnRefresh);
+            btnRevoke = UiKit.Ghost("销毁选中插队码", sc, 300, 366, 130, 30);
+            btnRevoke.ForeColor = Ui.Red;
+            btnRevoke.Click += (o, e) => { RevokeCode(); };
+            Controls.Add(btnRevoke);
 
             Label cHead = new Label();
             cHead.AutoSize = true;
@@ -524,8 +530,12 @@ namespace DshLauncher
             btnSkip.Enabled = curTicket != "";
             btnPrioritize.Enabled = waiting.Count > 0;
 
+            // 自动轮询刷新时记住当前选中的人，避免列表重建把选中清掉
+            string pickedTicket = "";
+            if (lstQueue.SelectedIndex >= 0 && lstQueue.SelectedIndex < waiting.Count)
+                pickedTicket = RemoteQueue.Str(waiting[lstQueue.SelectedIndex], "ticket", "");
+
             waiting = ToList(o, "waiting");
-            string picked = lstQueue.SelectedIndex >= 0 ? Convert.ToString(lstQueue.SelectedItem) : "";
             lstQueue.BeginUpdate();
             lstQueue.Items.Clear();
             foreach (Dictionary<string, object> w in waiting)
@@ -537,16 +547,43 @@ namespace DshLauncher
                 lstQueue.Items.Add(pos.ToString().PadLeft(3) + ". " + tk + (pr ? "  [优先]" : "") + (nm != "" ? "  " + nm : ""));
             }
             lstQueue.EndUpdate();
+            if (pickedTicket != "")
+            {
+                for (int k = 0; k < waiting.Count; k++)
+                {
+                    if (RemoteQueue.Str(waiting[k], "ticket", "") == pickedTicket)
+                    {
+                        lstQueue.SelectedIndex = k;
+                        break;
+                    }
+                }
+            }
             btnPrioritize.Enabled = waiting.Count > 0;
 
+            string pickedCode = "";
+            if (lstCodes.SelectedIndex >= 0 && lstCodes.SelectedIndex < codes.Count)
+                pickedCode = RemoteQueue.Str(codes[lstCodes.SelectedIndex], "code", "");
+            codes = ToList(o, "codes");
             lstCodes.BeginUpdate();
             lstCodes.Items.Clear();
-            foreach (Dictionary<string, object> c in ToList(o, "codes"))
+            foreach (Dictionary<string, object> c in codes)
             {
                 bool used = RemoteQueue.Str(c, "used", "") == "True";
                 lstCodes.Items.Add(RemoteQueue.Str(c, "code", "") + (used ? "  已用" : "  可用"));
             }
             lstCodes.EndUpdate();
+            if (pickedCode != "")
+            {
+                for (int k = 0; k < codes.Count; k++)
+                {
+                    if (RemoteQueue.Str(codes[k], "code", "") == pickedCode)
+                    {
+                        lstCodes.SelectedIndex = k;
+                        break;
+                    }
+                }
+            }
+            btnRevoke.Enabled = lstCodes.SelectedIndex >= 0 && RemoteQueue.Str(codes[Math.Max(0, lstCodes.SelectedIndex)], "used", "") != "True";
         }
 
         static string FmtDur(long ms)
@@ -634,6 +671,19 @@ namespace DshLauncher
             if (i < 0 || i >= waiting.Count) { SetMsg("请先在等待队列里选中一张票", true); return; }
             string tk = RemoteQueue.Str(waiting[i], "ticket", "");
             Post("/api/admin/prioritize", "{\"ticket\":" + RemoteQueue.Quote(tk) + "}");
+        }
+
+        void RevokeCode()
+        {
+            int i = lstCodes.SelectedIndex;
+            if (i < 0 || i >= codes.Count) { SetMsg("请先在插队码列表里选中一个码", true); return; }
+            string code = RemoteQueue.Str(codes[i], "code", "");
+            if (code == "") { SetMsg("选中的插队码无效", true); return; }
+            if (RemoteQueue.Str(codes[i], "used", "") == "True") { SetMsg("该插队码已使用，不能销毁", true); return; }
+            var r = MessageBox.Show(this, "确定销毁插队码 " + code + "？销毁后不可恢复。", "销毁插队码",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (r != DialogResult.Yes) return;
+            Post("/api/admin/codes/revoke", "{\"code\":" + RemoteQueue.Quote(code) + "}");
         }
 
         void GenerateCode()

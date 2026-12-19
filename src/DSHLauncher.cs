@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.20.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.20.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.21.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.21.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.20";
+        public const string Ver = "v5.9.21";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1197,7 +1197,7 @@ namespace DshLauncher
             Controls.Add(btnThanks);
 
             // v5.7.1-tut：内嵌 7 步安装/适配教程 + 安装包导出
-            var btnTutorial = Ghost("破甲教程", P(364), P(438), P(86), P(24));
+            var btnTutorial = Ghost("修电脑教程", P(364), P(438), P(86), P(24));
             btnTutorial.Click += (o, e) => { TutorialForm.ShowSingleton(this); };
             Controls.Add(btnTutorial);
 
@@ -1310,6 +1310,8 @@ namespace DshLauncher
                 BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗
                 // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
                 WelcomeForm.TryShow(this);
+                // 启动后检测是否固定到任务栏，未固定则询问（可勾选以后不再提醒）
+                TaskbarPinForm.TryShow(this);
             };
         }
 
