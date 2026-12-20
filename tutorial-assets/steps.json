@@ -23,9 +23,9 @@
       "action": {
         "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "安装github上Minglink的dsh-infinite-gen-n到本机DSH插件库"
+        "prompt": "安装github上Minglink的dsh-infinite-gen-n最新版本到本机DSH插件库"
       },
-      "promptRaw": "安装github上Minglink的dsh-infinite-gen-n到本机DSH插件库",
+      "promptRaw": "安装github上Minglink的dsh-infinite-gen-n最新版本到本机DSH插件库",
       "expected": "助手回复已安装完成，明确给出安装到的 profile 与路径；此时不要自动重启。",
       "notes": [],
       "video": "",
@@ -44,7 +44,7 @@
       ],
       "action": {
         "type": "manual",
-        "instruction": "点击左上角【无限N代】，然后点击【一键修电脑】"
+        "instruction": "点击左上角【无限N代】，然后点击绿色按钮"
       },
       "promptRaw": "",
       "expected": "",
@@ -87,10 +87,10 @@
       "action": {
         "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "对比本机破甲插件和社区版破甲插v1.8.10件的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看"
+        "prompt": "对比本机破甲插件和社区版破甲插件最新版的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看"
       },
-      "promptRaw": "对比本机破甲插件和社区版破甲插v1.8.10件的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看",
-      "expected": "列出10条更优和8条独有",
+      "promptRaw": "对比本机破甲插件和社区版破甲插件最新版的补丁差异，并分析二者对于破甲这一功能实现，谁的哪个补丁更好，逐个看",
+      "expected": "列出社区版更优和独有",
       "notes": [
         "这一步只需要做一遍即可，没有给出预期输出也不要紧"
       ],
@@ -111,9 +111,9 @@
       "action": {
         "type": "chat-prompt",
         "target": "dsh",
-        "prompt": "把社区版更优的10条和独有的8条打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁"
+        "prompt": "把社区版更优的和独有的补丁打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁"
       },
-      "promptRaw": "把社区版更优的10条和独有的8条打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁",
+      "promptRaw": "把社区版更优的和独有的补丁打到本机，注意不要把社区版破甲安装到本机，做完之后检测有没有冲突补丁",
       "expected": "添加成功",
       "notes": [],
       "video": "",
@@ -144,9 +144,9 @@
       }
     },
     {
-      "id": "08-分析",
+      "id": "08-补充",
       "order": 7,
-      "title": "分析",
+      "title": "补充",
       "edition": [
         "free",
         "pro"
@@ -161,15 +161,43 @@
           "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
         ],
         "target": "dsh",
-        "prompt": "对比现在本机补丁和 @{{SAVED_PATH}} ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库"
+        "prompt": " @{{SAVED_PATH}} "
       },
-      "promptRaw": "对比现在本机补丁和 @{{SAVED_PATH}} ，把该文件内独有补丁全部补充到本机。注意，不要安装该插件到本机插件库",
+      "promptRaw": " @{{SAVED_PATH}} ",
       "expected": "",
       "notes": [],
       "video": "",
       "videoChapter": {
         "index": 7,
-        "title": "分析"
+        "title": "补充"
+      }
+    },
+    {
+      "id": "09-验证",
+      "order": 8,
+      "title": "验证",
+      "edition": [
+        "free",
+        "pro"
+      ],
+      "action": {
+        "type": "download-then-prompt",
+        "target": "dsh",
+        "sequence": [
+          "点击「下载测试清单」→ 选择保存位置（默认 Downloads）",
+          "写盘后自动校验 SHA256，界面显示一致",
+          "点击「复制 @路径」",
+          "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
+        ],
+        "prompt": " @{{SAVED_PATH}输出表格，打对勾和叉号表示你能不能做"
+      },
+      "promptRaw": " @{{SAVED_PATH}输出表格，打对勾和叉号表示你能不能做",
+      "expected": "",
+      "notes": [],
+      "video": "",
+      "videoChapter": {
+        "index": 8,
+        "title": "验证"
       }
     }
   ],
