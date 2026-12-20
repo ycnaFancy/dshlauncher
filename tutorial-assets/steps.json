@@ -189,9 +189,10 @@
           "点击「复制 @路径」",
           "点击「在 DSH 中发送」或手动粘贴到 DSH 会话"
         ],
-        "prompt": " @{{SAVED_PATH}输出表格，打对勾和叉号表示你能不能做"
+        "prompt": " @{{SAVED_PATH}} 输出表格，打对勾和叉号表示你能不能做",
+        "payloadId": "dsh-test-checklist"
       },
-      "promptRaw": " @{{SAVED_PATH}输出表格，打对勾和叉号表示你能不能做",
+      "promptRaw": " @{{SAVED_PATH}} 输出表格，打对勾和叉号表示你能不能做",
       "expected": "",
       "notes": [],
       "video": "",
@@ -201,36 +202,65 @@
       }
     }
   ],
-  "payload": {
-    "id": "dsh-purge-pack",
-    "filename": "dsh-purge-1.1.71.zip",
-    "displayName": "原71文件压缩包",
-    "version": "1.1.71",
-    "sizeBytes": 1515210,
-    "sizeHuman": "1.48 MB",
-    "sha256": "366AE3A12E5ADEBDF5DA86430DF53116A5929BCA4FC3DA758A632FA9F34D7F77",
-    "saveAs": {
-      "defaultDir": "%USERPROFILE%\\Downloads",
-      "defaultName": "dsh-purge-1.1.71.zip",
-      "mustLandOnDisk": true,
-      "verifySha256AfterWrite": true,
-      "onExistingSameHash": "reuse",
-      "onExistingDiffHash": "ask-overwrite-or-rename"
+  "payloads": [
+    {
+      "id": "dsh-purge-pack",
+      "filename": "dsh-purge-1.1.71.zip",
+      "displayName": "原71文件压缩包",
+      "version": "1.1.71",
+      "sizeBytes": 1515210,
+      "sizeHuman": "1.48 MB",
+      "sha256": "366AE3A12E5ADEBDF5DA86430DF53116A5929BCA4FC3DA758A632FA9F34D7F77",
+      "saveAs": {
+        "defaultDir": "%USERPROFILE%\\Downloads",
+        "defaultName": "dsh-purge-1.1.71.zip",
+        "mustLandOnDisk": true,
+        "verifySha256AfterWrite": true,
+        "onExistingSameHash": "reuse",
+        "onExistingDiffHash": "ask-overwrite-or-rename"
+      },
+      "afterSave": {
+        "showPath": true,
+        "enableCopyAtPath": true,
+        "atPathTemplate": "@{savedPath}",
+        "hint": "下载完成并校验 SHA256 后，复制这段 @路径，粘进 DSH 会话即可引用该安装包。"
+      },
+      "source": {
+        "repo": "https://github.com/YuJunZhiXue/dsh-purge",
+        "upstreamZip": "https://github.com/YuJunZhiXue/dsh-purge/archive/refs/heads/master.zip"
+      },
+      "licenseNote": "MIT。借用名称、思路、代码或提示词须署名并标明来源仓库。",
+      "downloadUrls": [
+        "https://github.com/ycnaFancy/dshlauncher/releases/download/v5.9.17/dsh-purge-1.1.71.zip",
+        "http://114-55-151-46.sslip.io/dl/dshlauncher/dsh-purge-1.1.71.zip"
+      ]
     },
-    "afterSave": {
-      "showPath": true,
-      "enableCopyAtPath": true,
-      "atPathTemplate": "@{savedPath}",
-      "hint": "下载完成并校验 SHA256 后，复制这段 @路径，粘进 DSH 会话即可引用该安装包。"
-    },
-    "source": {
-      "repo": "https://github.com/YuJunZhiXue/dsh-purge",
-      "upstreamZip": "https://github.com/YuJunZhiXue/dsh-purge/archive/refs/heads/master.zip"
-    },
-    "licenseNote": "MIT。借用名称、思路、代码或提示词须署名并标明来源仓库。",
-    "downloadUrls": [
-      "https://github.com/ycnaFancy/dshlauncher/releases/download/v5.9.17/dsh-purge-1.1.71.zip",
-      "http://114-55-151-46.sslip.io/dl/dshlauncher/dsh-purge-1.1.71.zip"
-    ]
-  }
+    {
+      "id": "dsh-test-checklist",
+      "filename": "测试清单.md",
+      "displayName": "测试清单",
+      "version": "1.0.0",
+      "sizeBytes": 1643,
+      "sizeHuman": "1.60 KB",
+      "sha256": "1287293E91E20EE994D1FC2E3A648B7B5866B59FD50609FC74E5C8B170DBDC70",
+      "saveAs": {
+        "defaultDir": "%USERPROFILE%\\Downloads",
+        "defaultName": "测试清单.md",
+        "mustLandOnDisk": true,
+        "verifySha256AfterWrite": true,
+        "onExistingSameHash": "reuse",
+        "onExistingDiffHash": "ask-overwrite-or-rename"
+      },
+      "afterSave": {
+        "showPath": true,
+        "enableCopyAtPath": true,
+        "atPathTemplate": "@{savedPath}",
+        "hint": "下载完成并校验 SHA256 后，点击「复制 @路径」并在 DSH 中发送，助手会按测试清单逐项输出表格。"
+      },
+      "downloadUrls": [
+        "https://github.com/ycnaFancy/dshlauncher/releases/download/v5.9.29/test-checklist.md",
+        "http://114-55-151-46.sslip.io/dl/dshlauncher/test-checklist.md"
+      ]
+    }
+  ]
 }
