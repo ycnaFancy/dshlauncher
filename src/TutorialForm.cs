@@ -19,6 +19,7 @@ namespace DshLauncher
         public string Title = "";
         public string ActionType = "";
         public string ActionTarget = "";
+        public string PayloadId = "";
         public string Instruction = "";
         public string PromptRaw = "";
         public string Expected = "";
@@ -29,21 +30,30 @@ namespace DshLauncher
 
     internal sealed class TutorialPack
     {
+        public string Id = "";
         public string TutorialVersion = "";
         public string Title = "dsh-purge 安装与适配教程";
         public string Subtitle = "";
         public string PackVersion = "";
+        public string PayloadVersion = "";
+        public string DisplayName = "";
         public string PackFileName = "dsh-purge-1.1.71.zip";
         public string PackSha256 = "";
+        public long SizeBytes = 0;
         public string DefaultSaveDir = "";
         public string DefaultSaveName = "";
         public string Hint = "";
         public List<string> DownloadUrls = new List<string>();
+        public string DownloadLabel
+        {
+            get { return "下载" + (string.IsNullOrEmpty(DisplayName) ? PackFileName : DisplayName); }
+        }
     }
 
     internal sealed class TutorialData
     {
         public TutorialPack Pack = new TutorialPack();
+        public List<TutorialPack> Payloads = new List<TutorialPack>();
         public List<TutorialStep> Steps = new List<TutorialStep>();
 
         public static string ReadRes(string name)
@@ -83,33 +93,29 @@ namespace DshLauncher
             if (root.ContainsKey("subtitle")) p.Subtitle = Convert.ToString(root["subtitle"]);
             if (root.ContainsKey("tutorialVersion")) p.TutorialVersion = Convert.ToString(root["tutorialVersion"]);
             if (root.ContainsKey("packVersion")) p.PackVersion = Convert.ToString(root["packVersion"]);
-            if (root.ContainsKey("payload"))
+            // 新格式：payloads 数组（每步按 action.payloadId 取自己的附件）；旧格式：单个 payload。
+            if (root.ContainsKey("payloads"))
             {
-                Dictionary<string, object> pay = root["payload"] as Dictionary<string, object>;
-                if (pay != null)
+                object[] ps = root["payloads"] as object[];
+                if (ps != null)
                 {
-                    if (pay.ContainsKey("filename")) p.PackFileName = Convert.ToString(pay["filename"]);
-                    if (pay.ContainsKey("sha256")) p.PackSha256 = Convert.ToString(pay["sha256"]);
-                    if (pay.ContainsKey("sizeBytes")) { }
-                    if (pay.ContainsKey("downloadUrls"))
+                    foreach (object o in ps)
                     {
-                        object[] us = pay["downloadUrls"] as object[];
-                        if (us != null) foreach (object u in us) p.DownloadUrls.Add(Convert.ToString(u));
+                        Dictionary<string, object> pd = o as Dictionary<string, object>;
+                        if (pd == null) continue;
+                        TutorialPack item = d.Payloads.Count == 0 ? d.Pack : new TutorialPack();
+                        LoadPayload(pd, item);
+                        d.Payloads.Add(item);
                     }
-                    if (pay.ContainsKey("afterSave"))
-                    {
-                        Dictionary<string, object> a = pay["afterSave"] as Dictionary<string, object>;
-                        if (a != null && a.ContainsKey("hint")) p.Hint = Convert.ToString(a["hint"]);
-                    }
-                    if (pay.ContainsKey("saveAs"))
-                    {
-                        Dictionary<string, object> s = pay["saveAs"] as Dictionary<string, object>;
-                        if (s != null)
-                        {
-                            if (s.ContainsKey("defaultDir")) p.DefaultSaveDir = Convert.ToString(s["defaultDir"]);
-                            if (s.ContainsKey("defaultName")) p.DefaultSaveName = Convert.ToString(s["defaultName"]);
-                        }
-                    }
+                }
+            }
+            else if (root.ContainsKey("payload"))
+            {
+                Dictionary<string, object> pd = root["payload"] as Dictionary<string, object>;
+                if (pd != null)
+                {
+                    LoadPayload(pd, d.Pack);
+                    d.Payloads.Add(d.Pack);
                 }
             }
             object[] arr = root["steps"] as object[];
@@ -138,6 +144,7 @@ namespace DshLauncher
                         {
                             if (a.ContainsKey("type")) st.ActionType = Convert.ToString(a["type"]);
                             if (a.ContainsKey("target")) st.ActionTarget = Convert.ToString(a["target"]);
+                            if (a.ContainsKey("payloadId")) st.PayloadId = Convert.ToString(a["payloadId"]);
                             if (a.ContainsKey("instruction")) st.Instruction = Convert.ToString(a["instruction"]);
                             if (a.ContainsKey("prompt") && string.IsNullOrEmpty(st.PromptRaw))
                                 st.PromptRaw = Convert.ToString(a["prompt"]);
@@ -153,6 +160,35 @@ namespace DshLauncher
             }
             d.Steps.Sort((x, y) => x.Order.CompareTo(y.Order));
             return d;
+        }
+
+        static void LoadPayload(Dictionary<string, object> pay, TutorialPack p)
+        {
+            if (pay.ContainsKey("id")) p.Id = Convert.ToString(pay["id"]);
+            if (pay.ContainsKey("filename")) p.PackFileName = Convert.ToString(pay["filename"]);
+            if (pay.ContainsKey("displayName")) p.DisplayName = Convert.ToString(pay["displayName"]);
+            if (pay.ContainsKey("version")) p.PayloadVersion = Convert.ToString(pay["version"]);
+            if (pay.ContainsKey("sha256")) p.PackSha256 = Convert.ToString(pay["sha256"]);
+            if (pay.ContainsKey("sizeBytes")) { try { p.SizeBytes = Convert.ToInt64(pay["sizeBytes"]); } catch { } }
+            if (pay.ContainsKey("downloadUrls"))
+            {
+                object[] us = pay["downloadUrls"] as object[];
+                if (us != null) foreach (object u in us) p.DownloadUrls.Add(Convert.ToString(u));
+            }
+            if (pay.ContainsKey("afterSave"))
+            {
+                Dictionary<string, object> a = pay["afterSave"] as Dictionary<string, object>;
+                if (a != null && a.ContainsKey("hint")) p.Hint = Convert.ToString(a["hint"]);
+            }
+            if (pay.ContainsKey("saveAs"))
+            {
+                Dictionary<string, object> s = pay["saveAs"] as Dictionary<string, object>;
+                if (s != null)
+                {
+                    if (s.ContainsKey("defaultDir")) p.DefaultSaveDir = Convert.ToString(s["defaultDir"]);
+                    if (s.ContainsKey("defaultName")) p.DefaultSaveName = Convert.ToString(s["defaultName"]);
+                }
+            }
         }
     }
 
@@ -204,7 +240,7 @@ namespace DshLauncher
         readonly List<Label> navBadges = new List<Label>();
         readonly List<Panel> navMarks = new List<Panel>();
         int selected = 0;
-        string savedPath = "";
+        readonly Dictionary<string, string> savedPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         Label lblHead;
         Label lblSub;
@@ -472,9 +508,9 @@ namespace DshLauncher
             lblPackHead.Location = new Point(P(20), P(460));
             card.Controls.Add(lblPackHead);
 
-            btnExport = UiKit.Ghost("下载原71文件压缩包", sc, 20, 480, 140, 28);
-            btnExport.Click += (o, e) => ExportPack();
-            card.Controls.Add(btnExport);
+        btnExport = UiKit.Ghost("下载原71文件压缩包", sc, 20, 480, 140, 28);
+        btnExport.Click += (o, e) => ExportPack(CurrentPayload());
+        card.Controls.Add(btnExport);
 
             btnCopyAt = UiKit.Ghost("复制 @路径", sc, 168, 480, 106, 28);
             btnCopyAt.Click += (o, e) => CopyAtPath();
@@ -568,13 +604,32 @@ namespace DshLauncher
                 lblNotes.Text = sb.ToString();
             }
 
-            // 安装包按钮只在带 download-then-prompt 的步骤显示（当前为第 8 步）
-            bool isInstall = st.ActionType == "download-then-prompt";
-            btnExport.Visible = isInstall;
-            btnCopyAt.Visible = isInstall;
-            btnOpenFolder.Visible = isInstall;
-            lblPackHead.Visible = isInstall;
+            // 下载区只在 download-then-prompt 步骤显示，按钮与状态取自本步 payloadId 对应的附件。
+            bool isDownload = st.ActionType == "download-then-prompt";
+            TutorialPack pay = PayloadFor(st);
+            btnExport.Visible = isDownload;
+            btnCopyAt.Visible = isDownload;
+            btnOpenFolder.Visible = isDownload;
+            lblPackHead.Visible = isDownload;
+            lblStatus.Visible = isDownload;
             btnCopyPrompt.Visible = !string.IsNullOrEmpty(st.PromptRaw);
+            if (isDownload && pay != null)
+            {
+                string dn = string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName;
+                btnExport.Text = "下载" + dn;
+                lblPackHead.Text = dn + "（从 Release / 镜像下载，校验 SHA256）";
+                btnExport.Enabled = !exporting;
+                btnCopyAt.Enabled = !exporting;
+                btnOpenFolder.Enabled = !exporting;
+            }
+            else if (isDownload)
+            {
+                btnExport.Text = "下载附件";
+                lblPackHead.Text = "附件未配置（steps.json 缺少对应 payloadId）";
+                btnExport.Enabled = false;
+                btnCopyAt.Enabled = false;
+                btnOpenFolder.Enabled = false;
+            }
 
             RefreshStatus();
         }
@@ -590,8 +645,36 @@ namespace DshLauncher
                 case "dsh": return "发给：DSH 会话（打开 DeepSeek Harness，把下面这段话粘进对话框发送）";
                 case "workbuddy": return "发给：WorkBuddy 会话（打开 WorkBuddy，把下面这段话粘进对话框发送）";
                 case "": return "本步无需发送消息，按下方说明操作即可。";
-                default: return "发给：" + t;
+            default: return "发给：" + t;
             }
+        }
+
+        TutorialPack PayloadFor(TutorialStep st)
+        {
+            if (data == null || st == null || data.Payloads.Count == 0) return null;
+            string id = (st.PayloadId ?? "").Trim();
+            if (id.Length > 0)
+            {
+                foreach (TutorialPack p in data.Payloads)
+                    if (string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) return p;
+                return null;
+            }
+            // 旧教程的 download-then-prompt 步骤没写 payloadId，继续落到第一个附件（原 71 包）。
+            if (st.ActionType == "download-then-prompt") return data.Payloads[0];
+            return null;
+        }
+
+        TutorialPack CurrentPayload()
+        {
+            if (data == null || selected < 0 || selected >= data.Steps.Count) return null;
+            return PayloadFor(data.Steps[selected]);
+        }
+
+        string SavedPathOf(TutorialPack p)
+        {
+            if (p == null) return "";
+            string v;
+            return savedPaths.TryGetValue(p.Id ?? "", out v) ? v : "";
         }
 
         string ResolvePrompt()
@@ -600,8 +683,10 @@ namespace DshLauncher
             string s = st.PromptRaw ?? "";
             if (s.Contains("{{SAVED_PATH}}"))
             {
-                if (string.IsNullOrEmpty(savedPath)) return "";
-                s = s.Replace("{{SAVED_PATH}}", savedPath);
+                TutorialPack p = PayloadFor(st);
+                string sp = SavedPathOf(p);
+                if (p == null || string.IsNullOrEmpty(sp)) return "";
+                s = s.Replace("{{SAVED_PATH}}", sp);
             }
             return s;
         }
@@ -611,7 +696,10 @@ namespace DshLauncher
             string s = ResolvePrompt();
             if (string.IsNullOrEmpty(s))
             {
-                MessageBox.Show(this, "请先在第 7 步点击「下载原71文件压缩包」，生成真实磁盘路径后再复制。", "破甲教程",
+                TutorialStep st = data.Steps[selected];
+                TutorialPack p = PayloadFor(st);
+                string label = p != null ? p.DownloadLabel : "下载附件";
+                MessageBox.Show(this, "请先在第 " + st.Order + " 步点击「" + label + "」，生成真实磁盘路径后再复制。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -622,26 +710,32 @@ namespace DshLauncher
 
         void CopyAtPath()
         {
-            if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
+            TutorialPack pay = CurrentPayload();
+            string sp = SavedPathOf(pay);
+            if (pay == null || string.IsNullOrEmpty(sp) || !File.Exists(sp))
             {
-                MessageBox.Show(this, "还没有下载原71文件压缩包，请先点击「下载原71文件压缩包」。", "破甲教程",
+                string dn = pay != null ? (string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName) : "附件";
+                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            SetClipboardSafe("@" + savedPath);
+            SetClipboardSafe("@" + sp);
             lblStatus.ForeColor = Ui.Green;
-            lblStatus.Text = "已复制：@" + savedPath;
+            lblStatus.Text = "已复制：@" + sp;
         }
 
         void OpenFolder()
         {
-            if (string.IsNullOrEmpty(savedPath) || !File.Exists(savedPath))
+            TutorialPack pay = CurrentPayload();
+            string sp = SavedPathOf(pay);
+            if (pay == null || string.IsNullOrEmpty(sp) || !File.Exists(sp))
             {
-                MessageBox.Show(this, "还没有下载原71文件压缩包，请先点击「下载原71文件压缩包」。", "破甲教程",
+                string dn = pay != null ? (string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName) : "附件";
+                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + savedPath + "\""); }
+            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + sp + "\""); }
             catch { }
         }
 
@@ -676,28 +770,40 @@ namespace DshLauncher
 
         // 安装包不再内嵌：点击后从 payload.downloadUrls（镜像/Release）下载，边下边算 SHA256，
         // 全部校验通过才落到用户选择的位置。下载在后台线程做，界面不卡。
-        void ExportPack()
+        // 每个附件按自己的 payload.downloadUrls 下载：边下边算 SHA256，校验通过才落到用户选择的位置。
+        // 后台线程下载；成功路径按 payload.Id 记入 savedPaths，供本步提示词自动替换。
+        void ExportPack(TutorialPack pay)
         {
             if (exporting) return;
-            string want = (data.Pack.PackSha256 ?? "").ToUpperInvariant();
-            if (data.Pack.DownloadUrls.Count == 0)
+            if (pay == null)
             {
-                MessageBox.Show(this, "教程数据里没有配置安装包下载地址（payload.downloadUrls 为空）。", "破甲教程",
+                MessageBox.Show(this, "当前步骤没有配置附件（steps.json 的 payloadId 未匹配到 payloads）。", "破甲教程",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            string dn = string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName;
+            string want = (pay.PackSha256 ?? "").ToUpperInvariant();
+            if (pay.DownloadUrls.Count == 0)
+            {
+                MessageBox.Show(this, "教程数据里没有配置「" + dn + "」的下载地址（downloadUrls 为空）。", "破甲教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            string dir = Environment.ExpandEnvironmentVariables(data.Pack.DefaultSaveDir ?? "");
+            string dir = Environment.ExpandEnvironmentVariables(pay.DefaultSaveDir ?? "");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            string name = string.IsNullOrEmpty(data.Pack.DefaultSaveName) ? data.Pack.PackFileName : data.Pack.DefaultSaveName;
+            string name = string.IsNullOrEmpty(pay.DefaultSaveName) ? pay.PackFileName : pay.DefaultSaveName;
 
             string target;
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
-                dlg.Title = "保存原71文件压缩包";
+                dlg.Title = "保存" + dn;
                 dlg.FileName = name;
-                dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
+                string ext = (Path.GetExtension(name) ?? "").ToLowerInvariant();
+                if (ext == ".zip") dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
+                else if (ext == ".md") dlg.Filter = "Markdown 文档 (*.md)|*.md|所有文件 (*.*)|*.*";
+                else dlg.Filter = "所有文件 (*.*)|*.*";
                 dlg.InitialDirectory = dir;
                 dlg.OverwritePrompt = true;
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -710,7 +816,7 @@ namespace DshLauncher
                 if (File.Exists(target) && want.Length > 0 &&
                     string.Equals(Sha256File(target), want, StringComparison.OrdinalIgnoreCase))
                 {
-                    savedPath = target;
+                    savedPaths[pay.Id ?? ""] = target;
                     RefreshPromptText();
                     RefreshStatus();
                     lblStatus.ForeColor = Ui.Green;
@@ -725,8 +831,8 @@ namespace DshLauncher
             btnCopyAt.Enabled = false;
             btnOpenFolder.Enabled = false;
             lblStatus.ForeColor = Ui.Sub;
-            lblStatus.Text = "正在下载原71文件压缩包…";
-            List<string> urls = new List<string>(data.Pack.DownloadUrls);
+            lblStatus.Text = "正在下载" + dn + "…";
+            List<string> urls = new List<string>(pay.DownloadUrls);
             string dirTmp = Path.GetDirectoryName(target);
             string tmp = Path.Combine(dirTmp, name + ".part-" + Environment.TickCount);
 
@@ -750,8 +856,8 @@ namespace DshLauncher
                                     {
                                         if (lblStatus.IsDisposed) return;
                                         lblStatus.Text = total > 0
-                                            ? ("正在下载原71文件压缩包… " + (done / 1024) + " / " + (total / 1024) + " KB")
-                                            : ("正在下载原71文件压缩包… " + (done / 1024) + " KB");
+                                            ? ("正在下载" + dn + "… " + (done / 1024) + " / " + (total / 1024) + " KB")
+                                            : ("正在下载" + dn + "… " + (done / 1024) + " KB");
                                     }));
                                 }
                                 catch { }
@@ -780,7 +886,7 @@ namespace DshLauncher
                         if (!btnExport.IsDisposed) { btnExport.Enabled = true; btnCopyAt.Enabled = true; btnOpenFolder.Enabled = true; }
                         if (ok)
                         {
-                            savedPath = target;
+                            savedPaths[pay.Id ?? ""] = target;
                             RefreshPromptText();
                             RefreshStatus();
                             lblStatus.ForeColor = Ui.Green;
@@ -799,7 +905,7 @@ namespace DshLauncher
             t.Start();
         }
 
-        // 流式下载到临时文件：同时算 SHA256，按 data.Pack.PackSha256 校验，大小不符也拒绝。
+        // 流式下载到临时文件：同时算 SHA256，按当前附件的 payload.sha256 校验，空内容也拒绝。
         void DownloadToFile(string url, string tmpPath, string wantSha256, Action<long, long> progress)
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
@@ -843,7 +949,10 @@ namespace DshLauncher
             string shown = st.PromptRaw ?? "";
             if (hasPrompt && shown.Contains("{{SAVED_PATH}}"))
             {
-                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(savedPath) ? "<先点「下载原71文件压缩包」，路径会自动填入>" : savedPath);
+                TutorialPack pay = PayloadFor(st);
+                string sp = SavedPathOf(pay);
+                string hint = "<先点「" + (pay != null ? pay.DownloadLabel : "下载附件") + "」，路径会自动填入>";
+                shown = shown.Replace("{{SAVED_PATH}}", string.IsNullOrEmpty(sp) ? hint : sp);
             }
             if (hasPrompt) { txtPrompt.Text = shown; txtPrompt.ForeColor = Ui.Ink; }
             else { txtPrompt.Text = string.IsNullOrEmpty(st.Instruction) ? "（本步无需发送消息）" : st.Instruction; txtPrompt.ForeColor = Ui.Grey; }
@@ -852,15 +961,21 @@ namespace DshLauncher
 
         void RefreshStatus()
         {
-            if (string.IsNullOrEmpty(savedPath))
+            if (data == null || selected < 0 || selected >= data.Steps.Count) return;
+            TutorialStep st = data.Steps[selected];
+            TutorialPack pay = PayloadFor(st);
+            if (pay == null) { lblStatus.Text = ""; return; }
+            string dn = string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName;
+            string sp = SavedPathOf(pay);
+            if (string.IsNullOrEmpty(sp))
             {
                 lblStatus.ForeColor = Ui.Sub;
-                lblStatus.Text = "原71文件压缩包：未下载（第 7 步点击「下载原71文件压缩包」可下载到本地并校验）。";
+                lblStatus.Text = dn + "：未下载（第 " + st.Order + " 步点击「" + pay.DownloadLabel + "」可下载到本地并校验）。";
             }
             else
             {
                 lblStatus.ForeColor = Ui.Green;
-                lblStatus.Text = "原71文件压缩包：" + savedPath;
+                lblStatus.Text = dn + "：" + sp;
             }
         }
 
