@@ -440,7 +440,8 @@ namespace DshLauncher
             lblStepTitle.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             lblStepTitle.ForeColor = Ui.Ink;
             lblStepTitle.Location = new Point(P(20), P(34));
-            lblStepTitle.Size = new Size(P(620), P(28));
+            // 标题栏右侧要留给警告框；若仍占满 620，白底标签会遮住红框下半截。
+            lblStepTitle.Size = new Size(P(300), P(28));
             card.Controls.Add(lblStepTitle);
 
             lblMode = new Label();
@@ -457,13 +458,15 @@ namespace DshLauncher
             warningBox.Visible = false;
             lblWarning = new Label();
             lblWarning.AutoSize = false;
-            lblWarning.BackColor = Color.Transparent;
+            lblWarning.BackColor = Ui.Red;
             lblWarning.ForeColor = Color.White;
             lblWarning.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
             lblWarning.TextAlign = ContentAlignment.MiddleLeft;
             lblWarning.Location = new Point(P(12), 0);
             lblWarning.Size = new Size(P(286), P(48));
             warningBox.Controls.Add(lblWarning);
+            // 后加入的兄弟控件默认排在前面；警告框必须提到最上层，否则会被标题/正文的白底盖住。
+            warningBox.BringToFront();
 
             AddRule(card, 96);
 
