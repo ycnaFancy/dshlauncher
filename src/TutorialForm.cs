@@ -23,6 +23,7 @@ namespace DshLauncher
         public string Instruction = "";
         public string PromptRaw = "";
         public string Expected = "";
+        public string Warning = "";
         public List<string> Notes = new List<string>();
         public string Video = "";
         public string VideoTitle = "";
@@ -131,6 +132,7 @@ namespace DshLauncher
                     if (it.ContainsKey("title")) st.Title = Convert.ToString(it["title"]);
                     if (it.ContainsKey("promptRaw")) st.PromptRaw = Convert.ToString(it["promptRaw"]);
                     if (it.ContainsKey("expected")) st.Expected = Convert.ToString(it["expected"]);
+                    if (it.ContainsKey("warning")) st.Warning = Convert.ToString(it["warning"]);
                     if (it.ContainsKey("video")) st.Video = Convert.ToString(it["video"]);
                     if (it.ContainsKey("notes"))
                     {
@@ -247,6 +249,8 @@ namespace DshLauncher
         Label lblEyebrow;
         Label lblStepTitle;
         Label lblMode;
+        FramePanel warningBox;
+        Label lblWarning;
         Label lblPromptHead;
         TextBox txtPrompt;
         Button btnCopyPrompt;
@@ -447,6 +451,20 @@ namespace DshLauncher
             lblMode.Size = new Size(P(620), P(22));
             card.Controls.Add(lblMode);
 
+            // 可选步骤警告：右上角红底白字警示框，只在该步骤配置了 warning 时显示。
+            warningBox = UiKit.Frame(card, sc, 330, 14, 310, 48, Ui.Red);
+            warningBox.BorderColor = Color.FromArgb(0x9F, 0x2A, 0x22);
+            warningBox.Visible = false;
+            lblWarning = new Label();
+            lblWarning.AutoSize = false;
+            lblWarning.BackColor = Color.Transparent;
+            lblWarning.ForeColor = Color.White;
+            lblWarning.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+            lblWarning.TextAlign = ContentAlignment.MiddleLeft;
+            lblWarning.Location = new Point(P(12), 0);
+            lblWarning.Size = new Size(P(286), P(48));
+            warningBox.Controls.Add(lblWarning);
+
             AddRule(card, 96);
 
             lblPromptHead = new Label();
@@ -588,6 +606,8 @@ namespace DshLauncher
             lblEyebrow.Text = "STEP " + st.Order.ToString("00") + " / " + data.Steps.Count.ToString("00");
             lblStepTitle.Text = st.Title;
             lblMode.Text = TargetDisplay(st);
+            lblWarning.Text = st.Warning ?? "";
+            warningBox.Visible = !string.IsNullOrWhiteSpace(st.Warning);
             lblPromptHead.Text = string.IsNullOrEmpty(st.PromptRaw) ? "操作说明" : "要发送的话（复制后粘贴到上面位置）";
             RefreshPromptText();
 
