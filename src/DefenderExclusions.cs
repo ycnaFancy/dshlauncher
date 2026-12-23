@@ -2,12 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Management;
 using System.Text;
 using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 点「启动」时顺带确保 Defender 排除到位（不是单独的功能入口）：
+    // 点「启动」时先识别当前生效的杀毒，再决定是否以及怎样帮助启动：
+    //   - Defender 实时防护启用：确保下列排除到位；
+    //   - Defender 已关闭且没有其他激活的杀毒：无需写排除，直接跳过、不弹 UAC；
+    //   - 第三方杀毒启用：不改它的设置，日志说明并一次性给出明确的手动放行指引。
+    //
+    // Defender 分支的排除内容：
     //   - 进程排除：DSH 主程序、启动器自身 exe（Defender 实时检查进程 I/O 会拖慢启动）；
     //   - 路径排除：启动器自身 exe（Defender 误报隔离的往往是磁盘上的启动器文件，进程排除挡不住这个）。
     // 写排除必须管理员。主界面平时不提权：首次（或路径变化）用同一个 exe 带 --defender-exclusions
@@ -19,6 +25,7 @@ namespace DshLauncher
         const string KeyState = "defender_excl_state";
         const string KeyDsh = "defender_excl_dsh";
         const string KeySelf = "defender_excl_self";
+        const string KeyNotice = "av_manual_notice";
 
         static readonly object gate = new object();
         static string sessionKey;
@@ -69,6 +76,112 @@ namespace DshLauncher
                 }, new UTF8Encoding(false));
             }
             catch { }
+        }
+
+        static string OneLine(string s)
+        {
+            return (s ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        }
+
+        // 读取 Defender 自己的实时运行状态（只读）；无法查询时返回 null，由安全中心快照兜底。
+        static bool? QueryDefenderRuntime(out string error)
+        {
+            error = "";
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Defender",
+                    "SELECT RealTimeProtectionEnabled FROM MSFT_MpComputerStatus"))
+                using (ManagementObjectCollection found = searcher.Get())
+                {
+                    foreach (ManagementObject item in found)
+                    {
+                        using (item)
+                        {
+                            try
+                            {
+                                object value = item["RealTimeProtectionEnabled"];
+                                if (value != null) return Convert.ToBoolean(value);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + " " + OneLine(ex.Message);
+            }
+            return null;
+        }
+
+        // 只读取 Windows 安全中心注册信息与 Defender 实时状态，不修改任何系统设置。真正的判定在纯函数
+        // AntivirusClassifier.Decide 里，方便对 Defender 关闭、第三方接管、查询失败等分支做固定样本验证。
+        internal static AntivirusDecision DetectAntivirus(out string error)
+        {
+            error = "";
+            var products = new List<AntivirusProductInfo>();
+            bool ok = false;
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(@"root\SecurityCenter2",
+                    "SELECT displayName, productState, pathToSignedProductExe FROM AntiVirusProduct"))
+                using (ManagementObjectCollection found = searcher.Get())
+                {
+                    foreach (ManagementObject item in found)
+                    {
+                        using (item)
+                        {
+                            try
+                            {
+                                object nameObj = item["displayName"];
+                                object stateObj = item["productState"];
+                                object pathObj = null;
+                                try { pathObj = item["pathToSignedProductExe"]; } catch { }
+                                var p = new AntivirusProductInfo();
+                                p.Name = OneLine(Convert.ToString(nameObj));
+                                p.State = stateObj == null ? 0 : Convert.ToInt32(stateObj);
+                                string signedPath = pathObj == null ? "" : Convert.ToString(pathObj);
+                                p.IsDefender = AntivirusClassifier.LooksLikeDefender(p.Name, signedPath);
+                                products.Add(p);
+                            }
+                            catch { }
+                        }
+                    }
+                    ok = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + " " + OneLine(ex.Message);
+            }
+            string defenderError;
+            bool? defenderRuntimeOn = QueryDefenderRuntime(out defenderError);
+            return AntivirusClassifier.Decide(products, ok, defenderRuntimeOn);
+        }
+
+        // 返回给主窗体、需异步显示一次的手动放行指引；已经提醒过则返回 null。
+        internal static string BuildManualNotice(AntivirusDecision av, string dsh, string self)
+        {
+            string key = av.Signature + "|" + dsh + "|" + self;
+            if (string.Equals(Ini.Get(KeyNotice, ""), key, StringComparison.Ordinal)) return null;
+            Ini.Set(KeyNotice, key);
+
+            string nl = Environment.NewLine;
+            StringBuilder sb = new StringBuilder();
+            if (av.Kind == AntivirusKind.ThirdParty)
+            {
+                sb.Append("检测到已启用的第三方安全软件：").Append(string.Join("、", av.ThirdPartyNames.ToArray())).Append("。").Append(nl).Append(nl);
+                sb.Append("这类软件通常不使用 Windows Defender 的排除项，启动器不会关闭它，也不会修改它的设置。").Append(nl).Append(nl);
+            }
+            else
+            {
+                sb.Append("未能确认当前由哪款杀毒软件负责实时防护，因此启动器没有自动添加任何排除项。").Append(nl).Append(nl);
+            }
+            sb.Append("如果 DSH 启动仍然慢，请在正在使用的安全软件里手动把下面两个程序加入信任区或白名单：").Append(nl).Append(nl);
+            sb.Append("  ").Append(dsh).Append(nl);
+            sb.Append("  ").Append(self).Append(nl).Append(nl);
+            sb.Append("只需要放行这两个程序，不必关闭实时防护。放行后回到启动器，点「重启」或「启动」即可。");
+            return sb.ToString();
         }
 
         // 提权助手模式：由主界面用 Verb=runas 拉起，不建窗体，执行完即退出。
@@ -141,24 +254,57 @@ namespace DshLauncher
             try { return p.ExitCode; } catch { return -1; }
         }
 
-        // 主界面（未提权）调用：确保当前 DSH 与启动器自身已排除。
-        public static void Ensure(string dshExe)
+        // 主界面（未提权）调用：按当前实际生效的杀毒分流。
+        // 返回值仅在需要提醒用户手动放行第三方杀毒时非空；调用方应异步展示，不能阻塞 DSH 启动。
+        public static string Ensure(string dshExe)
         {
             string self = Normalize(Application.ExecutablePath);
             string dsh = Normalize(dshExe);
             if (self.Length == 0 || dsh.Length == 0)
             {
                 Log.W("  Defender 排除：缺少有效路径，跳过（不影响启动）", Log.KindDim);
-                return;
+                return null;
             }
 
-            string key = dsh + "\n" + self;
+            string detectError;
+            AntivirusDecision av = DetectAntivirus(out detectError);
+            string key = av.Kind + "\n" + av.Signature + "\n" + dsh + "\n" + self;
             lock (gate)
             {
-                if (sessionKey == key) return;
+                if (sessionKey == key) return null;
                 sessionKey = key;
             }
 
+            if (av.Kind == AntivirusKind.DefenderActive)
+            {
+                Log.W("  杀毒检测：Windows Defender 实时防护已启用", Log.KindDim);
+                EnsureDefender(dsh, self);
+                return null;
+            }
+            if (av.Kind == AntivirusKind.Disabled)
+            {
+                Log.W("  杀毒检测：Defender 实时防护未启用，也没有其他已启用并注册的杀毒；无需写排除，跳过（不请求管理员权限）", Log.KindDim);
+                return null;
+            }
+            if (av.Kind == AntivirusKind.ThirdParty)
+            {
+                Log.W("  杀毒检测：第三方安全软件正在启用（" + string.Join("、", av.ThirdPartyNames.ToArray()) +
+                      "）；不修改它的设置，不请求管理员权限，仅在需要时提示手动放行", Log.KindNormal);
+            }
+            else
+            {
+                Log.W("  杀毒检测失败，无法确认当前生效的杀毒；不自动修改排除项" +
+                      (detectError.Length > 0 ? "：" + detectError : ""), Log.KindNormal);
+            }
+            string notice = BuildManualNotice(av, dsh, self);
+            if (notice == null)
+                Log.W("  该第三方/未知杀毒的放行指引此前已展示过；如仍慢，请在该安全软件中把 DSH 与启动器加入信任区", Log.KindDim);
+            return notice;
+        }
+
+        // 已确认 Defender 实时防护启用时才走这里：确保当前 DSH 与启动器自身已排除。
+        static void EnsureDefender(string dsh, string self)
+        {
             string state = MarkerState(dsh, self);
             if (state == "ok")
             {

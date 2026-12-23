@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.32.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.32.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.33.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.33.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.32";
+        public const string Ver = "v5.9.33";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1535,6 +1535,20 @@ namespace DshLauncher
             try { BeginInvoke(a); } catch { }
         }
 
+        // 由后台启动线程调用；BeginInvoke 立刻返回，弹窗由 UI 线程显示，不阻塞 DSH 拉起。
+        void NotifyAntivirusNotice(string message)
+        {
+            UiPost(delegate
+            {
+                try
+                {
+                    MessageBox.Show(this, message, "启动加速 · 杀毒软件放行提示",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch { }
+            });
+        }
+
         // launcher.ini 的 check_update=0 可彻底关掉启动时的静默自查（隐私政策承诺的关闭选项）。
         // 手动点「检查更新」按钮不受这个开关影响 —— 那是用户明确发起的动作。
         static bool AutoCheckEnabled()
@@ -1884,8 +1898,10 @@ namespace DshLauncher
                     return;
                 }
                 Log.W("未在运行，准备拉起", Log.KindDim);
-                // 原启动流程的一部分：确保 Defender 已排除 DSH 与启动器自身（只做一次，失败不拦启动）。
-                DefenderExclusions.Ensure(exe);
+                // 启动前先识别当前生效的杀毒：Defender 启用时自动确保进程排除；关闭时跳过；
+                // 第三方接管时不碰它的设置，返回明确的放行指引异步提示用户。任何分支都不拦启动。
+                string avNotice = DefenderExclusions.Ensure(exe);
+                if (avNotice != null) NotifyAntivirusNotice(avNotice);
 
                 Log.W("第 3 步：准备 profile", Log.KindDim);
                 string profile = Cfg.ProfileDir;

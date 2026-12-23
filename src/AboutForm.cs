@@ -95,7 +95,7 @@ namespace DshLauncher
             whyText.Size = new Size(P(684), P(266));
             whyText.Font = new Font("Microsoft YaHei UI", 10.5f);
             whyText.ForeColor = Color.FromArgb(0x2B, 0x3A, 0x55);
-            whyText.Text = "你的 DSH 慢，不是它变重了，是 Windows 在你不知情的时候把它降速了。explorer 派生的进程启动三四秒后会被系统挪到能效核，速度掉到 1/8.9。快捷方式、开始菜单、任务栏都走这条路，而这条路里没有任何一行代码知道该拦谁。启动器知道——它在第一毫秒就拿到进程号，趁系统还没动手先把速度抢回来。实测双击等 60–80 秒，走启动器 15–20 秒。插件越多越该用：插件把启动推过那条三四秒的线，代价才开始被放大，启动器抹平的正是这一段。";
+            whyText.Text = "你的 DSH 启动慢，很多时候不是它变重了，而是杀毒软件在逐文件扫描它。全新副本首次启动，Defender 实时保护下实测 63–165 秒；只排除目录仍慢，改为进程排除后降到约 12 秒。启动器先识别当前生效的杀毒：Defender 开着就登记进程排除并回读确认，之后自动跳过；Defender 已关就跳过，不弹 UAC；火绒、360 等第三方不改它的设置，只提示你把两个程序加入信任区。它不宣称包治所有慢，只把能安全处理的那一段处理好。";
             whyFrame.Controls.Add(whyText);
 
             Panel rule2 = new Panel();
