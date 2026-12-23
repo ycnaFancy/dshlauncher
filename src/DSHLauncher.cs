@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.31.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.31.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.32.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.32.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.31";
+        public const string Ver = "v5.9.32";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1884,6 +1884,8 @@ namespace DshLauncher
                     return;
                 }
                 Log.W("未在运行，准备拉起", Log.KindDim);
+                // 原启动流程的一部分：确保 Defender 已排除 DSH 与启动器自身（只做一次，失败不拦启动）。
+                DefenderExclusions.Ensure(exe);
 
                 Log.W("第 3 步：准备 profile", Log.KindDim);
                 string profile = Cfg.ProfileDir;
@@ -2288,8 +2290,14 @@ namespace DshLauncher
     }internal static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            // 提权助手模式：同一个 exe 被主界面用 runas 拉起，只写排除、回读验证，不建窗体。
+            if (DefenderExclusions.IsHelper(args))
+            {
+                Environment.ExitCode = DefenderExclusions.RunHelper(args);
+                return;
+            }
             // 第一件事：把自己摘出节流。explorer 派生的进程在 3-4 秒后被按后台调度类接管，
             // 到那时再执行下面的标记逻辑，等于让标记代码自己在慢态里爬。
             PowerBoost.Self();
