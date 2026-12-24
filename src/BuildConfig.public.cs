@@ -4,9 +4,9 @@ namespace DshLauncher
     // 群主专用构建用 BuildConfig.local.cs（已 gitignore）。
     internal static class BuildConfig
     {
-        public const string UpdateBase = "http://114-55-151-46.sslip.io";
+        public const string UpdateBase = "http://114.55.151.46";
         public const string GitHubClientId = "YOUR_GITHUB_OAUTH_CLIENT_ID";
-        public const string QueueBase = "http://queue.114-55-151-46.sslip.io";
+        public const string QueueBase = "http://114.55.151.46";
         public const string AdminToken = "";
     }
 }
