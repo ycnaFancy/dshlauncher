@@ -305,7 +305,7 @@ namespace DshLauncher
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
-            ClientSize = new Size(P(920), P(700));
+            ClientSize = new Size(P(920), P(738));
             UiKit.ApplyIcon(this, UiKit.Skin());
 
             BuildUi();
@@ -348,8 +348,24 @@ namespace DshLauncher
             lblSub.Location = new Point(P(54), P(38));
             Controls.Add(lblSub);
 
+            // 顶端横幅：DSH 更新频繁提醒（无论是否解锁 Star 门都常驻显示）
+            Panel banner = new Panel();
+            banner.Location = new Point(0, P(70));
+            banner.Size = new Size(P(920), P(38));
+            banner.BackColor = Ui.BlueSoft;
+            Controls.Add(banner);
+            Label lblBanner = new Label();
+            lblBanner.AutoSize = false;
+            lblBanner.Dock = DockStyle.Fill;
+            lblBanner.Text = "DSH更新频繁，若感觉失效就重新走一遍流程";
+            lblBanner.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+            lblBanner.ForeColor = Ui.Ink;
+            lblBanner.TextAlign = ContentAlignment.MiddleCenter;
+            lblBanner.BackColor = Color.Transparent;
+            banner.Controls.Add(lblBanner);
+
             // 左侧步骤导航：每一项 = 左边序号条 + 序号 + 标题；选中项有蓝色左边条和浅蓝底
-            int navX = P(20), navY = P(84), navW = P(208), navItemH = P(42), navGap = P(6);
+            int navX = P(20), navY = P(122), navW = P(208), navItemH = P(42), navGap = P(6);
             for (int i = 0; i < data.Steps.Count; i++)
             {
                 int idx = i;
@@ -418,15 +434,18 @@ namespace DshLauncher
                 navTitleLabels.Add(txt);
             }
 
-            // 顶部发丝线
+            // 顶部发丝线（顶栏下方 + 横幅下方）
             Paint += (o, e) =>
             {
                 using (Pen pen = new Pen(Ui.Hair))
+                {
                     e.Graphics.DrawLine(pen, 0, P(70), ClientSize.Width, P(70));
+                    e.Graphics.DrawLine(pen, 0, P(108), ClientSize.Width, P(108));
+                }
             };
 
             // 右侧内容卡片：白底 + 发丝线边框
-            card = UiKit.Frame(this, sc, 240, 84, 660, 566, Ui.Page);
+            card = UiKit.Frame(this, sc, 240, 122, 660, 566, Ui.Page);
 
             lblEyebrow = new Label();
             lblEyebrow.AutoSize = true;
@@ -544,14 +563,14 @@ namespace DshLauncher
             // 底部状态条
             lblStatus = new Label();
             lblStatus.AutoSize = false;
-            lblStatus.Location = new Point(P(22), P(662));
+            lblStatus.Location = new Point(P(22), P(700));
             lblStatus.Size = new Size(P(760), P(24));
             lblStatus.ForeColor = Ui.Sub;
             lblStatus.Font = new Font("Microsoft YaHei UI", 9f);
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(lblStatus);
 
-            Button btnClose = UiKit.Ghost("关闭", sc, 812, 660, 88, 28);
+            Button btnClose = UiKit.Ghost("关闭", sc, 812, 698, 88, 28);
             btnClose.Click += (o, e) => Close();
             Controls.Add(btnClose);
         }
@@ -826,6 +845,7 @@ namespace DshLauncher
                 string ext = (Path.GetExtension(name) ?? "").ToLowerInvariant();
                 if (ext == ".zip") dlg.Filter = "Zip 安装包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
                 else if (ext == ".md") dlg.Filter = "Markdown 文档 (*.md)|*.md|所有文件 (*.*)|*.*";
+                else if (ext == ".txt") dlg.Filter = "文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*";
                 else dlg.Filter = "所有文件 (*.*)|*.*";
                 dlg.InitialDirectory = dir;
                 dlg.OverwritePrompt = true;
@@ -1008,7 +1028,7 @@ namespace DshLauncher
 
         void BuildGate()
         {
-            gate = UiKit.Frame(this, sc, 20, 84, 880, 566, Ui.Page);
+            gate = UiKit.Frame(this, sc, 20, 122, 880, 566, Ui.Page);
             gate.BorderColor = Ui.BlueSoft;
 
             Label t = new Label();

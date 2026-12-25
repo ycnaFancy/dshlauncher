@@ -13,19 +13,41 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+#if PURE_BUILD
 [assembly: System.Reflection.AssemblyTitle("DSH启动器")]
+#else
+[assembly: System.Reflection.AssemblyTitle("DSH启动器-教程版")]
+#endif
+#if PURE_BUILD
 [assembly: System.Reflection.AssemblyProduct("DSH启动器")]
+#else
+[assembly: System.Reflection.AssemblyProduct("DSH启动器-教程版")]
+#endif
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.35.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.35.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.36.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.36.0")]
+
+#if PURE_BUILD
+namespace DshLauncher
+{
+    // 纯净版专用配置：所有远程地址与 token 均为空字符串，不连更新源/排队/Star 服务器。
+    internal static class BuildConfig
+    {
+        public const string UpdateBase = "";
+        public const string GitHubClientId = "";
+        public const string QueueBase = "";
+        public const string AdminToken = "";
+    }
+}
+#endif
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.35";
+        public const string Ver = "v5.9.36";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1079,7 +1101,11 @@ namespace DshLauncher
             sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
 
+#if PURE_BUILD
             Text = "DSH启动器 " + Cfg.Ver;
+#else
+            Text = "DSH启动器-教程版 " + Cfg.Ver;
+#endif
             AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(P(860), P(480));
             FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -1189,20 +1215,26 @@ namespace DshLauncher
             btnKill.Cursor = Cursors.Hand;
             btnKill.Click += OnKill;
             Controls.Add(btnKill);
-            btnRestart = Ghost("重启", P(456), P(438), P(60), P(24));
+            btnRestart = Ghost("重启", PURE_X(110, 456), P(438), P(60), P(24));
             btnRestart.Click += OnRestart;
             Controls.Add(btnRestart);
 
-            btnSkin = Ghost("换形象", P(110), P(438), P(74), P(24));
+            btnSkin = Ghost("换形象", PURE_X(180, 110), P(438), P(74), P(24));
             btnSkin.Click += (o, e) => { skinNow = skinNow == "clawd" ? "deepy" : "clawd"; ApplySkinEverywhere(skinNow, true); };
             Controls.Add(btnSkin);
 
             btnCheck = Ghost("检查更新", P(190), P(438), P(86), P(24));
+#if !PURE_BUILD
             btnCheck.Click += (o, e) => { BeginCheckUpdate(false); };
+#endif
             Controls.Add(btnCheck);
+#if PURE_BUILD
+            btnCheck.Visible = false;
+#endif
 
             // v5.3：随时手动打开 deepy 感谢页
             var btnThanks = Ghost("感谢页", P(284), P(438), P(72), P(24));
+#if !PURE_BUILD
             btnThanks.Click += (o, e) => { WelcomeForm.TryShow(this, true); };
             Controls.Add(btnThanks);
 
@@ -1215,9 +1247,10 @@ namespace DshLauncher
             var btnQueue = Ghost("远程排队", P(458), P(438), P(86), P(24));
             btnQueue.Click += (o, e) => { QueueForm.ShowSingleton(this); };
             Controls.Add(btnQueue);
+#endif
 
             // 关于页：启动器重要性原文 + QQ 群二维码
-            var btnAbout = Ghost("关于", P(552), P(438), P(60), P(24));
+            var btnAbout = Ghost("关于", PURE_X(264, 552), P(438), P(60), P(24));
             btnAbout.Click += (o, e) => { AboutForm.ShowSingleton(this); };
             Controls.Add(btnAbout);
 
@@ -1229,9 +1262,16 @@ namespace DshLauncher
             lblUpd.Font = new Font("Microsoft YaHei UI", 9f);
             lblUpd.Location = new Point(L(558), P(441.5));
             Controls.Add(lblUpd);
+#if PURE_BUILD
+            lblUpd.Visible = false;
+#endif
 
             // 底部按钮按实际字体测量宽高，避免系统文本放大 / 字体回退 / 高 DPI 下文字被裁切
+#if PURE_BUILD
+            Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnAbout };
+#else
             Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
+#endif
             int rowBottom = ClientSize.Height - P(12);
             int cx = P(20);
             int maxH = P(24);
@@ -1281,15 +1321,21 @@ namespace DshLauncher
                 if (r != DialogResult.Yes) e.Cancel = true;
             };
 
-            Log.W("DSH启动器 " + Cfg.Ver + " 就绪（作者 Fancy）", Log.KindDim);
+#if PURE_BUILD
+            Log.W("DSH启动器 " + Cfg.Ver + " 就绪（纯净版 · 无教程与远程模块，作者 Fancy）", Log.KindDim);
+#else
+            Log.W("DSH启动器-教程版 " + Cfg.Ver + " 就绪（作者 Fancy）", Log.KindDim);
+#endif
             Log.W("profile 目录：" + Cfg.ProfileDir, Log.KindDim);
             Log.W("日志文件：" + Cfg.LogFile, Log.KindDim);
             SelfCheck();
+#if !PURE_BUILD
             int lastFail = Updater.LastFail();
             if (lastFail == 1) Log.W("上次更新替换失败：旧程序改名失败（可能没有写权限或被占用），当前仍是旧版本", Log.KindBad);
             else if (lastFail == 2) Log.W("上次更新替换失败：新包就位失败，已把旧程序还原并重新拉起，当前仍是旧版本", Log.KindBad);
             else if (lastFail == 3) Log.W("上次更新：新程序拉起失败，已把旧程序还原，当前仍是旧版本", Log.KindBad);
             if (lastFail != 0) Updater.CleanFail();
+#endif
             Log.W("点击「启动」开始", Log.KindDim);
             Shown += (o, e) =>
             {
@@ -1317,13 +1363,21 @@ namespace DshLauncher
                     catch { }
                 });
                 Task.Run(() => { RefreshProcs(); });
+#if !PURE_BUILD
                 BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗
                 // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
                 WelcomeForm.TryShow(this);
+#endif
                 // 启动后检测是否固定到任务栏，未固定则询问（可勾选以后不再提醒）
                 TaskbarPinForm.TryShow(this);
             };
         }
+
+#if PURE_BUILD
+        static int PURE_X(int pureX, int fullX) { return pureX; }
+#else
+        static int PURE_X(int pureX, int fullX) { return fullX; }
+#endif
 
         Button Ghost(string text, int x, int y, int w, int h)
         {
@@ -1550,6 +1604,7 @@ namespace DshLauncher
         }
 
         // launcher.ini 的 check_update=0 可彻底关掉启动时的静默自查（隐私政策承诺的关闭选项）。
+#if !PURE_BUILD
         // 手动点「检查更新」按钮不受这个开关影响 —— 那是用户明确发起的动作。
         static bool AutoCheckEnabled()
         {
@@ -1706,6 +1761,7 @@ namespace DshLauncher
                 });
             });
         }
+#endif
 
         void OnRestart(object sender, EventArgs e)
         {

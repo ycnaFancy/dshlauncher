@@ -6,7 +6,9 @@ rem        build.bat clawd    -> exe icon = clawd (orange critter)
 setlocal enabledelayedexpansion
 set ICON=deepy
 if /i "%~1"=="clawd" set ICON=clawd
-rem 两种构建：默认用户端（公开）——不含 ADMIN_TOKEN；ADMIN_BUILD=1 群主端——内嵌 token 并显示「群主端管理」
+rem 两种构建：默认纯净版（PURE_BUILD=1）——不含教程与远程模块、不连远程服务器；
+rem PURE_BUILD=0 教程版——内嵌 steps.json、教程、排队、Star 校验与检查更新（原 dshlauncher.exe 加后缀「教程版」）
+if not defined PURE_BUILD set PURE_BUILD=1
 if not defined OUT set OUT=dshlauncher.exe
 rem ADMIN_BUILD 由下面的 /define:ADMIN_BUILD 传入（默认不定义 = 用户端）
 set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
@@ -18,7 +20,7 @@ for %%f in (mascot\*.png) do set RES=!RES! /resource:%%f,%%~nf
 for %%f in (mascot\*.ico) do set RES=!RES! /resource:%%f,%%~nxf
 set RES=!RES! /resource:mem-guard.mjs,mem-guard.mjs
 if not exist tutorial-assets\steps.json (echo [x] missing tutorial-assets\steps.json & exit /b 1)
-set RES=!RES! /resource:tutorial-assets\steps.json,steps.json
+if "%PURE_BUILD%"=="0" set RES=!RES! /resource:tutorial-assets\steps.json,steps.json
 rem 更新源地址不在源码里。三条回落，优先级从高到低：
 rem   1) 环境变量 DSH_UPDATE_BASE（生成临时 cs，编完即删，磁盘不留明文）
 rem   2) src\BuildConfig.local.cs（本机发布专用，已被 .gitignore 排除）
@@ -29,6 +31,7 @@ if not defined GITHUB_CLIENT_ID set GITHUB_CLIENT_ID=
 if not defined QUEUE_BASE set QUEUE_BASE=http://127.0.0.1:8787
 if not defined ADMIN_TOKEN set ADMIN_TOKEN=
 set GEN=
+if "%PURE_BUILD%"=="1" (set CFG=& echo [i] PURE_BUILD=1: pure build, remote modules not compiled& goto cfged)
 if not defined DSH_UPDATE_BASE goto trylocal
 set GEN=%TEMP%\dsl_buildconfig_%RANDOM%.cs
 echo namespace DshLauncher { internal static class BuildConfig { public const string UpdateBase = "!DSH_UPDATE_BASE!"; public const string GitHubClientId = "!GITHUB_CLIENT_ID!"; public const string QueueBase = "!QUEUE_BASE!"; public const string AdminToken = "!ADMIN_TOKEN!"; } }> "!GEN!"
@@ -47,15 +50,19 @@ taskkill /f /im "%OUT%" >nul 2>&1
 if exist "%OUT%" move /y "%OUT%" "%OUT%.old" >nul
 set DEF=
 set ADMIN_SRC=
-if "%ADMIN_BUILD%"=="1" set DEF=/define:ADMIN_BUILD
+if "%PURE_BUILD%"=="1" set DEF=/define:PURE_BUILD
+if "%ADMIN_BUILD%"=="1" if not "%PURE_BUILD%"=="1" set DEF=!DEF! /define:ADMIN_BUILD
 if "%ADMIN_BUILD%"=="1" set ADMIN_SRC=src\AdminForm.cs
+set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\TaskbarPinForm.cs
+if "%PURE_BUILD%"=="1" set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TaskbarPinForm.cs
+if "%ADMIN_BUILD%"=="1" set SOURCES=%SOURCES% src\AdminForm.cs
 %CSC% /nologo /target:winexe /optimize+ !DEF! /out:"%OUT%" ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^
   /r:System.Core.dll /r:System.Management.dll /r:System.Numerics.dll ^
   /r:System.Web.Extensions.dll ^
   /win32icon:mascot\m.%ICON%.ico ^
   !RES! ^
-  src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\TaskbarPinForm.cs %ADMIN_SRC% %CFG%
+  %SOURCES% %CFG%
 if defined GEN if exist "!GEN!" del /f /q "!GEN!"
 if errorlevel 1 (
   echo [x] build failed, restoring old exe

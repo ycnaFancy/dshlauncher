@@ -284,7 +284,11 @@ namespace DshLauncher
     internal static class Updater
     {
         // 清单地址与 app key 必须与 _tools/publish.py 发出去的一致
-        public const string AppKey = "dshlauncher";
+#if PURE_BUILD
+        public const string AppKey = "dshlauncher-pure";
+#else
+        public const string AppKey = "dshlauncher-tutorial";
+#endif
 
         // 更新源地址不在源码里，由 build.bat 注入：优先环境变量 DSH_UPDATE_BASE（生成临时 cs，
         // 编完即删），其次 src\BuildConfig.local.cs（本机发布专用，已 gitignore），
