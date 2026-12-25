@@ -83,7 +83,7 @@ namespace DshLauncher
             FramePanel c1 = AddCard(20, 82, 920, 146, true);
             Label big = new Label();
             big.AutoSize = false;
-            big.Text = "65.5 秒\r\n↓\r\n≈10 秒";
+            big.Text = "149 秒\r\n↓\r\n≈15 秒";
             big.Font = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
             big.ForeColor = Ui.Blue;
             big.TextAlign = ContentAlignment.MiddleCenter;
@@ -92,7 +92,7 @@ namespace DshLauncher
             c1.Controls.Add(big);
             Label bigCap = new Label();
             bigCap.AutoSize = false;
-            bigCap.Text = "同沙箱冷启动实测对比";
+            bigCap.Text = "同沙箱零白名单出窗对比";
             bigCap.Font = new Font("Microsoft YaHei UI", 8.5f);
             bigCap.ForeColor = Ui.Sub;
             bigCap.TextAlign = ContentAlignment.MiddleCenter;
@@ -104,18 +104,18 @@ namespace DshLauncher
             t1.Location = new Point(P(204), P(12));
             t1.Size = new Size(P(696), P(26));
             c1.Controls.Add(t1);
-            Label b1 = MakeBody("给 DSH 打过补丁后启动变慢，很多时候不是电脑不行，而是传统解包目录模式要逐个读取 2 万多个小文件，每个文件都会被实时杀毒软件扫描——Defender 全开、不加白名单时，冷启动实测 65.5 秒。启动器用纯 C# 把补丁增量精准合并回单个 app.asar：2.1 万个文件里只重写约 60 个补丁文件，其余数据整块顺序拷贝；合并后同一沙箱交替实测冷启动落到 10.4 秒 / 9.5 秒，补丁全部照常加载。从此 Electron 只顺序读一个大文件，换 Defender、火绒、360、迈克菲哪个杀软都不用重新折腾白名单。");
+            Label b1 = MakeBody("给 DSH 打过补丁后启动变慢，根因往往不在电脑配置，而在解包目录模式要逐个打开 2 万多个小文件——每打开一个都会被杀毒软件实时扫描一次（v5.9.39 本机沙箱、Defender 实时防护开启、零白名单实测：解包模式 149.4 秒出窗、198 秒界面就绪）。启动器把补丁增量合并回单个 app.asar：2.1 万个文件里只重写改过的几十个，其余整块顺序拷贝；合并后同一沙箱零白名单 12~15 秒出窗、24 秒界面完全就绪，全程约 25 秒，补丁照常加载。Electron 只顺序读一个大文件，Defender、火绒、360、迈克菲换哪个杀软都不用配白名单。");
             b1.Location = new Point(P(204), P(42));
             b1.Size = new Size(P(696), P(96));
             c1.Controls.Add(b1);
 
             // 二：反电源节流
             FramePanel c2 = AddCard(20, 238, 920, 102, false);
-            Label t2 = MakeTitle("二、它比你想象的更懂 Windows 的「小心思」");
+            Label t2 = MakeTitle("二、零前置阻塞：不弹 UAC、不改杀软、不查 WMI");
             t2.Location = new Point(P(18), P(10));
             t2.Size = new Size(P(880), P(24));
             c2.Controls.Add(t2);
-            Label b2 = MakeBody("从桌面启动的程序运行 3–4 秒后，会被 Windows 电源节流（Power Throttling / EcoQoS）当成后台任务限流。实测节流后每指令吞吐从 835k kops 掉到 92k（单操作周期 2.90 → 26.06），CPU 有空却跑不满。启动器会在 1.2–2.2 秒内抢先为整棵进程树解除节流，并在启动期间每 300ms 巡检兜底，让 DSH 从第一秒就满血运行。");
+            Label b2 = MakeBody("旧版在拉起前会查杀软状态、申请管理员权限写 Defender 排除项：遇到第三方杀软拦截提权、安全中心服务响应慢，启动器就会卡死在第 2 步几分钟。实测加上 Defender 排除对单归档冷启动几乎没有额外收益。v5.9.39 彻底删掉这段逻辑：不查杀软、不写白名单、不弹任何拦截框，也不用 CPU 节流轮询打扰加载——点下启动，指一下归档就直接拉起 DSH。");
             b2.Location = new Point(P(18), P(38));
             b2.Size = new Size(P(880), P(60));
             c2.Controls.Add(b2);
@@ -126,7 +126,7 @@ namespace DshLauncher
             t3.Location = new Point(P(18), P(10));
             t3.Size = new Size(P(880), P(24));
             c3.Controls.Add(t3);
-            Label b3 = MakeBody("看到窗口不等于能用，很多时候还在加载骨架屏。启动器连上该实例的本机回环接口，核对 readyState 完成、输入框已挂载、DOM 节点达标、页面高度正常，还要每 400ms 复核一次、连续两轮节点数不再增长才判就绪（避开 2610→10094→12137 的加载停顿假象）。窗口出现即自动最大化——官方写死 1280×820 不记忆尺寸，这一刀启动器帮你补上。");
+            Label b3 = MakeBody("看到窗口不等于能用，很多时候还在加载骨架屏。启动器不再死等固定秒数，而是每 100ms 盯着主窗口句柄，一出现就立即最大化；随后连上该实例的本机回环接口，核对 readyState 完成、输入框已挂载、DOM 节点达标、页面高度正常，每 400ms 复核一次、连续两轮节点数不再增长才判就绪（避开 2610→10094→12137 的加载停顿假象）。内存看门狗也等界面就绪后再挂，绝不在冷启动最忙的几秒来抢资源。");
             b3.Location = new Point(P(18), P(38));
             b3.Size = new Size(P(880), P(60));
             c3.Controls.Add(b3);

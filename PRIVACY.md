@@ -1,6 +1,6 @@
 # 隐私政策 · DSH启动器
 
-适用版本：v5.7.1 及以后。最后更新：2026-12-14。
+适用版本：v5.9.39 及以后（更早版本历史行为见 Git 记录）。最后更新：2026-12-25。
 
 DSH启动器（下称「本程序」）是一个 Windows 桌面启动器，只在你自己的电脑上运行。它没有账号体系、没有云端服务、没有遥测。
 
@@ -30,9 +30,9 @@ DSH启动器（下称「本程序」）是一个 Windows 桌面启动器，只�
   **不读取 Cookie、不读取 LocalStorage、不读取会话内容、不解析数据库**，也不把这个目录里的任何内容写进日志或发到任何地方。
 - `mem-guard.mjs` —— 首次运行从 exe 内嵌资源释放一份到同目录（可自行替换、可删除）。
 - `%TEMP%\update_dshlauncher.bat` / `.fail` —— 仅在你确认更新时出现，用于替换运行中的 exe；替换完成或失败后即删。
-- DeepSeek Harness 安装目录下的 `resources\app.asar` —— v5.7.0 起，「加载目录接管」会在启动前把这个归档改名为 `app.asar.disabled-yyyyMMdd-HHmmss`（放在同一目录），好让 Electron 改读同级的 `resources\app` 解包目录。只改文件名、不改内容，拉起后 3 秒内秒退会把名字改回去。在 `launcher.ini` 里写 `asar_takeover=0` 就不再碰它，把任意一个 `.disabled-` 文件改回 `app.asar` 即可恢复原状。
+- DeepSeek Harness 安装目录下的 `resources\app.asar` 与 `resources\app.asar.launcher-base` —— v5.9.35 起，启动器把 `resources\app\` 里的补丁文件合并进单个 `app.asar`（纯本地文件读写，不联网），首次合并前把原官方归档备份为 `app.asar.launcher-base`；若合并后 DSH 在窗口出现前退出，会自动还原备份归档。在 `launcher.ini` 里写 `asar_takeover=0` 就不再碰它，把 `app.asar.launcher-base` 复制回 `app.asar` 即可恢复官方原状。
 
-卸载：删掉 exe 与上面这些文件/目录即可，本程序不写注册表、不装服务、不留计划任务（`SetProcessInformation` 的内存优先级提示只作用于本次进程树，进程退出即失效）。
+卸载：删掉 exe 与上面这些文件/目录即可，本程序不写注册表、不装服务、不留计划任务，也不修改任何杀毒软件的白名单/排除项。
 
 ## 三、本程序对系统中其他程序做什么
 
@@ -41,9 +41,10 @@ DSH启动器（下称「本程序」）是一个 Windows 桌面启动器，只�
 - 读取本机进程列表，按名字找 `DeepSeek Harness.exe` / `node.exe`（`System.Management` 的 `Win32_Process` 查询，只读进程名与命令行）。
 - 以子进程方式启动 DSH，并传入一个独立的用户数据目录和本机回环调试端口，用于判断界面是否已经画完（详见 README「启动流程」）。
 - 对已存在的 DSH 窗口调用 `ShowWindowAsync(SW_MAXIMIZE)`，即最大化。不改它的标题、不注入输入、不读它的页面内容以外的数据。
-- 可选地拉起 `mem-guard.mjs`（Node.js），由它经本机回环端口请求该 DSH 实例释放空闲内存。不需要就把这个文件删掉，或让 `node.exe` 不在 PATH 上，启动照常进行。
+- 可选地拉起 `mem-guard.mjs`（Node.js），由它经本机回环端口请求该 DSH 实例释放空闲内存（v5.9.39 起延后到界面就绪后再挂）。不需要就把这个文件删掉，或让 `node.exe` 不在 PATH 上，启动照常进行。
+- **不会**查询 Windows 安全中心（WMI `root\SecurityCenter2`）或杀软进程列表，**不会**调用 `Add-MpPreference` 或任何杀软接口添加排除项，也**不会**弹出 UAC 提权框去修改系统安全设置。
 
-所有与 DSH 的通信都走 `127.0.0.1` 回环，不出网。除启动前可能把 DSH 安装目录里的 `resources\app.asar` 改名（见第二节）之外，本程序不接触任何其他进程。
+所有与 DSH 的通信都走 `127.0.0.1` 回环，不出网。除启动前（或闲时预合成时）可能把 `resources\app\` 的补丁合并进 `resources\app.asar`（见第二节）之外，本程序不修改任何其他程序的文件。
 
 ## 四、第三方
 

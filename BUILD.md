@@ -28,7 +28,7 @@ build.bat clawd    :: exe 图标 = clawd（橙狼）
 1. 检查 `csc.exe`、`mascot\m.deepy.ico`、`src\DSHLauncher.cs` 是否存在，缺一个就退出。
 2. 把 `mascot\*.png`、`mascot\*.ico`、`mem-guard.mjs` 全部作为嵌入资源编进 exe（`/resource:`）。
 3. 按下面的顺序确定更新源地址，生成 `BuildConfig` 参与编译。
-4. 调 `csc.exe` 编译 6 个源文件（`DSHLauncher.cs`、`Mascot.cs`、`Ini.cs`、`Updater.cs`、`WelcomeForm.cs`、`Takeover.cs`）+ `BuildConfig`。
+4. 调 `csc.exe` 编译 `SOURCES` 列表中的源文件（`DSHLauncher.cs`、`UiKit.cs`、`Mascot.cs`、`Ini.cs`、`Updater.cs`、`AboutForm.cs`、`Takeover.cs`、`AsarArchive.cs`、`PeerWindows.cs` 等；非纯净版再加 `TutorialForm.cs` / `WelcomeForm.cs` / `GitHubGate.cs` / `QueueForm.cs`，管理版再加 `AdminForm.cs`）+ `BuildConfig`。
 5. 编失败就把旧 exe 还原回去，不会留下半成品。
 
 ## 更新源地址怎么进构建
@@ -60,7 +60,7 @@ build.bat clawd    :: exe 图标 = clawd（橙狼）
 dshlauncher.exe
 ```
 
-起来之后看四处：日志区是否打印 `--- 环境自检 ---`（第 4 段是 `app.asar` 的状态）、点「启动」能否把 DSH 拉起来、底部「检查更新」的状态行、以及 `DSH-Launch.log` 里有没有「第 3b 步：检查 app.asar 归档接管」这一行。
+起来之后看四处：日志区是否打印 `--- 环境自检 ---`（第 4 段是 `app.asar` 的状态）、点「启动」能否把 DSH 拉起来、底部「检查更新」的状态行、以及 `DSH-Launch.log` 里有没有「第 3 步：准备 profile 与单归档 app.asar」这一行。
 
 ## 接管逻辑的离线验证
 
