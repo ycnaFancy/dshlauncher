@@ -79,7 +79,7 @@ jobs:
           #   而本机同一条命令 exit 0）。仍然判红的只剩静态可判的东西：
           #   公钥与源码不一致 / 清单取到了但验签不过 / app 字段不匹配 / 包 404。
           #   宽松档的输出里网络项会带 [网络] 前缀，summary 里一眼能认出来。
-          $out = node tools/verify-update-chain.mjs --expect-soft $built --lenient-net 2>&1
+          $out = node tools/verify-update-chain.mjs --app dshlauncher-tutorial --expect-soft $built --lenient-net 2>&1
           $code = $LASTEXITCODE
           $out | ForEach-Object { "    $_" }
           "### 更新链路自检（node exit=$code）" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
@@ -135,7 +135,7 @@ jobs:
           # 幂等：tag 重推或手动重跑时不因为 release 已存在而失败
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe.sha256 --clobber
+            gh release upload $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe dshlauncher-tutorial.exe.sha256 --clobber
           } else {
-            gh release create $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe.sha256 --title $tag --notes "Build from ${{ github.sha }}"
+            gh release create $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe dshlauncher-tutorial.exe.sha256 --title $tag --notes "Build from ${{ github.sha }}"
           }

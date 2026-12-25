@@ -51,7 +51,6 @@ const N_HEX =
   '52b9a921afb67c7bc2954ca9b760263e209cca20959588021b49c6d3081e264e' +
   'dfc34529068a9459c442710a873dc95c8b856aebd6f04d4cb82653b93166b471';
 const E = 65537;
-const APP_KEY = 'dshlauncher';
 const UA = 'update-check-selftest/1';
 const TIMEOUT_MS = 15000;
 const MAX_BYTES = 262144; // 与 Updater.GetText 的 256 KiB 上限一致
@@ -64,6 +63,8 @@ function arg(name, def) {
   return v && !v.startsWith('--') ? v : true;
 }
 const URL_OVERRIDE = typeof arg('url', '') === 'string' ? arg('url', '') : '';
+const APP_ARG = typeof arg('app', '') === 'string' ? arg('app', '') : '';
+const EFFECTIVE_APP = APP_ARG || 'dshlauncher';
 const EXPECT = typeof arg('expect', '') === 'string' ? arg('expect', '') : '';
 const EXPECT_SOFT = typeof arg('expect-soft', '') === 'string' ? arg('expect-soft', '') : '';
 const PROXY = arg('proxy', 'direct');
@@ -219,11 +220,11 @@ function defaultManifestUrl() {
   }
   if (!base) base = (process.env.DSH_UPDATE_BASE || '').trim();
   if (!base || /NOT_SET/i.test(base)) return '';
-  return base.replace(/\/+$/, '') + '/updates/' + APP_KEY + '.json';
+  return base.replace(/\/+$/, '') + '/updates/' + EFFECTIVE_APP + '.json';
 }
 
 // ---------- main ----------
-console.log('=== 更新链路自检（app=' + APP_KEY + '）===');
+console.log('=== 更新链路自检（app=' + EFFECTIVE_APP + '）===');
 checkPubkeyMatchesSource();
 
 let raw = null;
@@ -275,7 +276,7 @@ if (raw !== null) {
   const err = verify(manifest);
   if (err) bad('验签失败：' + err); else ok('验签通过（PKCS#1 v1.5 + SHA-256）');
 
-  if (manifest.app !== APP_KEY) bad('清单 app=' + manifest.app + '，期望 ' + APP_KEY); else ok('清单 app 字段匹配');
+  if (manifest.app !== EFFECTIVE_APP) bad('清单 app=' + manifest.app + '，期望 ' + EFFECTIVE_APP); else ok('清单 app 字段匹配');
 
   const ver = String(manifest.version || '0');
   ok('清单版本 ' + ver + '（size=' + manifest.size + '，published=' + (manifest.published || '?') + '）');

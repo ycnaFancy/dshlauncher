@@ -1,4 +1,4 @@
-# DSH启动器 v5.9.37
+# DSH启动器 v5.9.38
 
 双击 `DSH启动器.exe`，把 DeepSeek Harness 拉起来、等界面真正画完、顺手最大化。
 只做启动这一件事：不带回收、不带任何隐藏参数。日志区右下角有一只像素吉祥物（clawd / deepy 两套，可切换、可拖动）。
@@ -80,9 +80,14 @@ github_login=         # GitHub 登录名
 
 ## 两个版本：纯净版与教程版（v5.9.36 起）
 
-- **纯净版**（默认，`PURE_BUILD=1`，产物 `dshlauncher.exe`）：只保留核心加速启动、结束进程、重启、换形象、关于。编译期直接剔除教程（`TutorialForm`）、远程排队（`QueueForm`）、GitHub Star 门（`GitHubGate`）、感谢页（`WelcomeForm`）与自动更新（`Updater`）源文件，二进制内不含任何更新/排队服务器地址，启动不查更新、不弹感谢页，也不请求任何外部服务器（仅探测本机 `127.0.0.1`）。更新通道 app=`dshlauncher-pure`（纯净版界面隐藏更新入口）。
-- **教程版**（`PURE_BUILD=0`，窗口标题 `DSH启动器-教程版`）：完整保留 8 步教程、`128道暴力测试.txt` 附件、远程排队、感谢页与检查更新，更新清单独立为 `dshlauncher-tutorial.json`（app=`dshlauncher-tutorial`），不会把教程版覆盖成纯净版。
-- 老版本客户端读取的旧清单 `dshlauncher.json`（app=`dshlauncher`）继续提供，老用户无感更新到纯净版 v5.9.36。
+- **纯净版**（默认，`PURE_BUILD=1`，产物 `dshlauncher.exe`）：只保留核心加速启动、结束进程、重启、换形象、关于、检查更新。编译期剔除教程（`TutorialForm`）、远程排队（`QueueForm`）、GitHub Star 门（`GitHubGate`）、感谢页（`WelcomeForm`）源文件，仅保留 `Updater`（更新源取 `src/BuildConfig.pure.cs` 的 `UpdateBase`，排队/Star/管理 Token 均为空）用于检查更新。更新通道读 `dshlauncher-pure.json`（app=`dshlauncher-pure`），**更新后仍是纯净版**。
+- **教程版**（`PURE_BUILD=0`，窗口标题 `DSH启动器-教程版`）：完整保留 8 步教程、`128道暴力测试.txt` 附件、远程排队、感谢页与检查更新，读 `dshlauncher-tutorial.json`（app=`dshlauncher-tutorial`），更新后仍是教程版。
+- **老版本客户端**（≤v5.9.35）读取的旧清单 `dshlauncher.json`（app=`dshlauncher`）默认指向**教程版**安装包（用户要求「默认更新成有教程版」）。
+- **v5.9.38 更新身份识别与持久化**：
+  - 运行中按 `launcher.ini` 的 `edition`（`pure` / `tutorial`）优先判定，否则按编译宏判定（纯净版→纯净版，教程版/管理版→教程版）。管理版因带本机 `AdminToken` 不对外分发，更新目标为公开教程版（本机自己重编管理版不受此限）。
+  - 每次覆盖安装前把目标种类写入 `launcher.ini` 的 `edition=pure` 或 `edition=tutorial`，所以即使纯净版未来被覆盖成教程版（用户手动写 `edition=tutorial` 或换包），新程序也会识别自己并继续走对应通道。
+  - 更新确认弹窗明确显示「当前版本 · 当前身份」与「更新后版本：纯净版 / 教程版」；清单 `app` 字段严格等于目标 `TargetKey` 才接受，杜绝串包。
+  - 替换脚本失败标志文件名改用目标 `TargetKey`（纯净版用 `dshlauncher-pure`，教程版用 `dshlauncher-tutorial`），互不干扰。
 - 构建命令：直接跑 `build.bat` 出纯净版；`set PURE_BUILD=0 && set OUT=dshlauncher-tutorial.exe && build.bat` 出教程版。
 
 ## purge教程与远程操作排队（仅教程版）
@@ -304,7 +309,8 @@ CI 里（`.github/workflows/build.yml` 的「自检更新链路」步骤）走�
 
 ## 版本
 
-- v5.9.37（当前）：所有功能窗口改为「平级独立窗口」（新增 `src/PeerWindows.cs`）——主窗、教程、远程排队、关于、感谢页、Star 感谢窗、固定任务栏提示、群主端管理窗之间不再互设 Owner，谁被点击谁就在最上面（彻底解决教程压住主窗、主窗点不上来的问题）；新窗口居中于主窗位置打开且保持单例；不占任务栏图标但可通过 Alt+Tab 单独切换（由隐藏锚点窗口承载）；主窗最小化时顺带收起已打开的功能窗，主窗恢复时只弹回被联动收起的窗口；主窗关闭退出时统一关闭其余功能窗；确认/保存文件等对话框保留原有模态行为。关于页重写为带实测证据的「为什么值得用 DSH 启动器」卡片版式（65.5 秒→约 10 秒对比、电源节流 835k→92k kops 解除、真实就绪判据、SHA256 验证与自动回滚）。
+- v5.9.38（当前）：修正「检查更新后被覆盖成纯净版」的问题——客户端按当前版本身份选择清单（纯净版→`dshlauncher-pure.json` 更新为纯净版；教程版→`dshlauncher-tutorial.json` 更新为教程版；老版本读取的旧清单 `dshlauncher.json` 默认指向教程版），覆盖前把身份写入 `launcher.ini` 的 `edition` 持久化；纯净版也恢复「检查更新」入口；替换失败标志与清单 app 严格按目标版本隔离；更新确认弹窗标明当前与目标身份；全量替换 QQ 群二维码。
+- v5.9.37：所有功能窗口改为「平级独立窗口」（新增 `src/PeerWindows.cs`）——主窗、教程、远程排队、关于、感谢页、Star 感谢窗、固定任务栏提示、群主端管理窗之间不再互设 Owner，谁被点击谁就在最上面（彻底解决教程压住主窗、主窗点不上来的问题）；新窗口居中于主窗位置打开且保持单例；不占任务栏图标但可通过 Alt+Tab 单独切换（由隐藏锚点窗口承载）；主窗最小化时顺带收起已打开的功能窗，主窗恢复时只弹回被联动收起的窗口；主窗关闭退出时统一关闭其余功能窗；确认/保存文件等对话框保留原有模态行为。关于页重写为带实测证据的「为什么值得用 DSH 启动器」卡片版式（65.5 秒→约 10 秒对比、电源节流 835k→92k kops 解除、真实就绪判据、SHA256 验证与自动回滚）。
 - v5.9.36：拆分为「纯净版」与「教程版」双版本——纯净版编译期剥离教程、远程排队、Star 门、感谢页与更新模块（无任何远程服务器地址）；原启动器标题与 ProductName 加后缀「教程版」，独立更新清单 `dshlauncher-tutorial.json`；教程页顶端常驻横幅「DSH更新频繁，若感觉失效就重新走一遍流程」（未解锁 Star 门时也显示）；第 8 步验证附件由「测试清单.md」换成 `128道暴力测试.txt`（SHA256 校验），提示词改为 `（文件）你都能做吗？回答就行`（教程数据版本升至 1.2.2）。
 - v5.9.35：加载目录接管从「改名 `app.asar` 让路、读 2 万多个解包小文件」改为「把 `app\` 补丁增量合并进单个 `app.asar`」（新增 `src/AsarArchive.cs`，纯 C# 读写 asar 头、offset 与 4MB 分块 SHA256 integrity，固定 `app.asar.launcher-base` 官方底座，增量快照 + 补丁指纹缓存未变跳过打包，unpacked 原生文件自动同步到 `app.asar.unpacked`，替换失败/秒退/早退自动回滚原归档）。这样 Electron 只顺序读一个大文件，**不再依赖特定杀毒软件的白名单**，换任何杀软都能加速启动；Defender 开启时进程排除仍双保险，第三方杀软的手动放行提示相应精简。
 - v5.9.34：更新源与远程排队服务切换为纯 IP 地址 `http://114.55.151.46`，不依赖域名或 DNS；原有静态下载、签名更新清单、排队、管理员页面和里程碑页均走同一可达入口。保留清单签名、下载 SHA-256 校验及失败回滚。
