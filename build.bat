@@ -31,7 +31,21 @@ if not defined GITHUB_CLIENT_ID set GITHUB_CLIENT_ID=
 if not defined QUEUE_BASE set QUEUE_BASE=http://127.0.0.1:8787
 if not defined ADMIN_TOKEN set ADMIN_TOKEN=
 set GEN=
-if "%PURE_BUILD%"=="1" (set CFG=& echo [i] PURE_BUILD=1: pure build, remote modules not compiled& goto cfged)
+if "%PURE_BUILD%"=="1" goto purecfg
+goto notpurecfg
+:purecfg
+if defined DSH_UPDATE_BASE (
+  set GEN=%TEMP%\dsl_pure_buildconfig_%RANDOM%.cs
+  echo namespace DshLauncher { internal static class BuildConfig { public const string UpdateBase = "!DSH_UPDATE_BASE!"; public const string GitHubClientId = ""; public const string QueueBase = ""; public const string AdminToken = ""; } }> "!GEN!"
+  set CFG=!GEN!
+  echo [i] PURE_BUILD=1: pure build with DSH_UPDATE_BASE, empty QueueBase/AdminToken
+  goto cfged
+)
+if exist src\BuildConfig.pure.cs (set CFG=src\BuildConfig.pure.cs& echo [i] PURE_BUILD=1: pure build UpdateBase from src\BuildConfig.pure.cs& goto cfged)
+if exist src\BuildConfig.public.cs (set CFG=src\BuildConfig.public.cs& echo [i] PURE_BUILD=1: fallback public UpdateBase& goto cfged)
+set CFG=src\BuildConfig.template.cs
+goto cfged
+:notpurecfg
 if not defined DSH_UPDATE_BASE goto trylocal
 set GEN=%TEMP%\dsl_buildconfig_%RANDOM%.cs
 echo namespace DshLauncher { internal static class BuildConfig { public const string UpdateBase = "!DSH_UPDATE_BASE!"; public const string GitHubClientId = "!GITHUB_CLIENT_ID!"; public const string QueueBase = "!QUEUE_BASE!"; public const string AdminToken = "!ADMIN_TOKEN!"; } }> "!GEN!"
@@ -54,7 +68,7 @@ if "%PURE_BUILD%"=="1" set DEF=/define:PURE_BUILD
 if "%ADMIN_BUILD%"=="1" if not "%PURE_BUILD%"=="1" set DEF=!DEF! /define:ADMIN_BUILD
 if "%ADMIN_BUILD%"=="1" set ADMIN_SRC=src\AdminForm.cs
 set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\TaskbarPinForm.cs src\PeerWindows.cs
-if "%PURE_BUILD%"=="1" set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TaskbarPinForm.cs src\PeerWindows.cs
+if "%PURE_BUILD%"=="1" set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TaskbarPinForm.cs src\PeerWindows.cs
 if "%ADMIN_BUILD%"=="1" set SOURCES=%SOURCES% src\AdminForm.cs
 %CSC% /nologo /target:winexe /optimize+ !DEF! /out:"%OUT%" ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^

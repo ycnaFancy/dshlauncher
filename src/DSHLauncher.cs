@@ -26,28 +26,16 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.37.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.37.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.38.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.38.0")]
 
-#if PURE_BUILD
-namespace DshLauncher
-{
-    // 纯净版专用配置：所有远程地址与 token 均为空字符串，不连更新源/排队/Star 服务器。
-    internal static class BuildConfig
-    {
-        public const string UpdateBase = "";
-        public const string GitHubClientId = "";
-        public const string QueueBase = "";
-        public const string AdminToken = "";
-    }
-}
-#endif
+
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.37";
+        public const string Ver = "v5.9.38";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1224,13 +1212,8 @@ namespace DshLauncher
             Controls.Add(btnSkin);
 
             btnCheck = Ghost("检查更新", P(190), P(438), P(86), P(24));
-#if !PURE_BUILD
             btnCheck.Click += (o, e) => { BeginCheckUpdate(false); };
-#endif
             Controls.Add(btnCheck);
-#if PURE_BUILD
-            btnCheck.Visible = false;
-#endif
 
             // v5.3：随时手动打开 deepy 感谢页
             var btnThanks = Ghost("感谢页", P(284), P(438), P(72), P(24));
@@ -1262,15 +1245,11 @@ namespace DshLauncher
             lblUpd.Font = new Font("Microsoft YaHei UI", 9f);
             lblUpd.Location = new Point(L(558), P(441.5));
             Controls.Add(lblUpd);
-#if PURE_BUILD
-            lblUpd.Visible = false;
-#endif
 
             // 底部按钮按实际字体测量宽高，避免系统文本放大 / 字体回退 / 高 DPI 下文字被裁切
-#if PURE_BUILD
-            Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnAbout };
-#else
-            Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
+            Button[] rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnCheck, btnAbout };
+#if !PURE_BUILD
+            rowBtns = new Button[] { btnStart, btnRestart, btnSkin, btnCheck, btnThanks, btnTutorial, btnQueue, btnAbout };
 #endif
             int rowBottom = ClientSize.Height - P(12);
             int cx = P(20);
@@ -1331,13 +1310,11 @@ namespace DshLauncher
             Log.W("profile 目录：" + Cfg.ProfileDir, Log.KindDim);
             Log.W("日志文件：" + Cfg.LogFile, Log.KindDim);
             SelfCheck();
-#if !PURE_BUILD
             int lastFail = Updater.LastFail();
             if (lastFail == 1) Log.W("上次更新替换失败：旧程序改名失败（可能没有写权限或被占用），当前仍是旧版本", Log.KindBad);
             else if (lastFail == 2) Log.W("上次更新替换失败：新包就位失败，已把旧程序还原并重新拉起，当前仍是旧版本", Log.KindBad);
             else if (lastFail == 3) Log.W("上次更新：新程序拉起失败，已把旧程序还原，当前仍是旧版本", Log.KindBad);
             if (lastFail != 0) Updater.CleanFail();
-#endif
             Log.W("点击「启动」开始", Log.KindDim);
             Shown += (o, e) =>
             {
@@ -1365,8 +1342,8 @@ namespace DshLauncher
                     catch { }
                 });
                 Task.Run(() => { RefreshProcs(); });
+                BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗（按当前版本身份选清单）
 #if !PURE_BUILD
-                BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗
                 // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
                 WelcomeForm.TryShow(this);
 #endif
@@ -1606,7 +1583,6 @@ namespace DshLauncher
         }
 
         // launcher.ini 的 check_update=0 可彻底关掉启动时的静默自查（隐私政策承诺的关闭选项）。
-#if !PURE_BUILD
         // 手动点「检查更新」按钮不受这个开关影响 —— 那是用户明确发起的动作。
         static bool AutoCheckEnabled()
         {
@@ -1626,7 +1602,9 @@ namespace DshLauncher
             checking = true;
             if (!btnCheck.IsDisposed) btnCheck.Enabled = false;
             SetUpd("检查中…", Ui.Sub);
-            if (!silent) Log.W("=== 检查更新（app=" + Updater.AppKey + "） ===", Log.KindDim);
+            Updater.ResolveEdition();
+            string targetLabel = Updater.EditionLabel(Updater.TargetKey);
+            if (!silent) Log.W("=== 检查更新（当前=" + Updater.CurrentEditionLabel() + "，目标=" + targetLabel + "，app=" + Updater.TargetKey + "） ===", Log.KindDim);
             Task.Run(() =>
             {
                 string st = null;
@@ -1676,7 +1654,11 @@ namespace DshLauncher
         {
             if (IsDisposed) return;
             var sb = new StringBuilder();
-            sb.Append("发现新版本 ").Append(info.Version).Append("（当前 ").Append(Cfg.Ver).Append("）").Append(Environment.NewLine);
+            string curLabel = Updater.CurrentEditionLabel();
+            string newLabel = Updater.EditionLabel(info.AppKey);
+            sb.Append("发现新版本 ").Append(info.Version)
+              .Append("（当前 ").Append(Cfg.Ver).Append(" · ").Append(curLabel).Append("）").Append(Environment.NewLine);
+            sb.Append("更新后版本：").Append(newLabel).Append(Environment.NewLine);
             sb.Append("安装包 ").Append(Updater.SizeText(info.Size));
             if (!string.IsNullOrEmpty(info.Published)) sb.Append("　发布 ").Append(info.Published);
             sb.Append(Environment.NewLine).Append(Environment.NewLine);
@@ -1748,8 +1730,10 @@ namespace DshLauncher
                     try
                     {
                         Ini.Set("mascot", skinNow);
-                        Log.W("替换程序并重启：" + Cfg.ExeDir, Log.KindDim);
-                        Updater.InstallAndRestart(got);
+                        // 把确认过的目标版本身份持久化：覆盖后新 exe 启动也知道自己是纯净版还是教程版
+                        Updater.PersistInstalledKind(Updater.KindFromAppKey(info.AppKey));
+                        Log.W("替换程序并重启：" + Cfg.ExeDir + "（目标版本：" + Updater.EditionLabel(info.AppKey) + "）", Log.KindDim);
+                        Updater.InstallAndRestart(got, info.AppKey);
                         try { tick.Stop(); } catch { }
                         Environment.Exit(0);          // 必须立刻退出，否则 exe 被占用，新包挪不进来
                     }
@@ -1763,7 +1747,6 @@ namespace DshLauncher
                 });
             });
         }
-#endif
 
         void OnRestart(object sender, EventArgs e)
         {

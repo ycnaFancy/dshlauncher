@@ -272,6 +272,7 @@ namespace DshLauncher
     // ---------------- 更新检查 ----------------
     internal sealed class UpdateInfo
     {
+        public string AppKey;
         public string Version;
         public string Url;
         public string Sha256;
@@ -283,12 +284,83 @@ namespace DshLauncher
 
     internal static class Updater
     {
-        // 清单地址与 app key 必须与 _tools/publish.py 发出去的一致
+        // 三个清单地址（app 字段与文件名一一对应）：
+        //   dshlauncher-pure.json      -> app="dshlauncher-pure"      -> 纯净版安装包
+        //   dshlauncher-tutorial.json  -> app="dshlauncher-tutorial"  -> 教程版安装包
+        //   dshlauncher.json          -> app="dshlauncher"            -> 老版客户端（<=v5.9.35）默认入口，指向教程版
+        public const string AppPure = "dshlauncher-pure";
+        public const string AppTutorial = "dshlauncher-tutorial";
+        public const string AppLegacy = "dshlauncher";
+
+        // 当前正在运行的程序种类：pure / tutorial / admin
+        public static string CurrentKind = "";
+        // 本次「检查更新」要拉取的目标清单 app key（未 ResolveEdition 前为空，首次访问会自动解析）
+        static string targetKey = "";
+        public static string TargetKey
+        {
+            get { if (string.IsNullOrEmpty(targetKey)) ResolveEdition(); return targetKey; }
+        }
+
+        // v5.9.38：按「当前程序实际是什么版本」决定更新成什么版本。
+        // - 纯净版 -> 永远更新纯净版（写 edition=pure 持久化，防止被换成教程版或误判）
+        // - 教程版 / 管理版 -> 默认更新教程版（管理版带本机管理 Token，不跨机分发带 Token 的构建）
+        // - launcher.ini 里手动写 edition=pure 或 edition=tutorial 可显式指定（跨版本覆盖后也会写入这一项）。
+        public static void ResolveEdition()
+        {
+            string iniKind = "";
+            try { iniKind = (Ini.Get("edition", "") ?? "").Trim().ToLowerInvariant(); } catch { }
+
+            bool compiledPure = false;
 #if PURE_BUILD
-        public const string AppKey = "dshlauncher-pure";
-#else
-        public const string AppKey = "dshlauncher-tutorial";
+            compiledPure = true;
 #endif
+            bool compiledAdmin = false;
+#if ADMIN_BUILD
+            compiledAdmin = true;
+#endif
+
+            string kind;
+            if (iniKind == "pure" || iniKind == "tutorial")
+            {
+                kind = iniKind;
+            }
+            else if (compiledAdmin)
+            {
+                kind = "admin";
+            }
+            else
+            {
+                kind = compiledPure ? "pure" : "tutorial";
+            }
+            CurrentKind = kind;
+            targetKey = (kind == "pure") ? AppPure : AppTutorial;
+        }
+
+        public static string EditionLabel(string key)
+        {
+            if (key == AppPure || key == "pure") return "纯净版";
+            return "教程版";
+        }
+
+        public static string CurrentEditionLabel()
+        {
+            ResolveEdition();
+            if (CurrentKind == "pure") return "纯净版";
+            if (CurrentKind == "admin") return "教程版（本机管理构建）";
+            return "教程版";
+        }
+
+        public static string KindFromAppKey(string key)
+        {
+            return key == AppPure ? "pure" : "tutorial";
+        }
+
+        // 覆盖安装前调用：把目标版本身份写进 launcher.ini，新进程重启后据此识别自己。
+        public static void PersistInstalledKind(string kind)
+        {
+            try { Ini.Set("edition", kind == "pure" ? "pure" : "tutorial"); }
+            catch { }
+        }
 
         // 更新源地址不在源码里，由 build.bat 注入：优先环境变量 DSH_UPDATE_BASE（生成临时 cs，
         // 编完即删），其次 src\BuildConfig.local.cs（本机发布专用，已 gitignore），
@@ -313,7 +385,9 @@ namespace DshLauncher
         // 国内 DNS 会偶发解析不到（同一域名本机 6 轮 x 5 个解析器全绿，但用户侧仍报过
         // 「连不上更新服务器」）。这两个服务的主机名逐字符就是一个点分 IP，所以可以按
         // 规则直接还原成 IP 直连，源码里不需要写死任何地址。
-        public static List<string> ManifestUrls()
+        public static List<string> ManifestUrls() { return ManifestUrls(TargetKey); }
+
+        public static List<string> ManifestUrls(string appKey)
         {
             var list = new List<string>();
             string o = "";
@@ -322,12 +396,12 @@ namespace DshLauncher
             if (o.Length > 0)
             {
                 // 用户显式指定了地址：只走它，不做任何改写。
-                list.Add(o.TrimEnd('/') + "/updates/" + AppKey + ".json");
+                list.Add(o.TrimEnd('/') + "/updates/" + appKey + ".json");
                 return list;
             }
             string b = (UpdateBase ?? "").Trim();
             if (b.Length == 0 || b.IndexOf("NOT_SET", StringComparison.OrdinalIgnoreCase) >= 0) return list;
-            return AltUrls(b.TrimEnd('/') + "/updates/" + AppKey + ".json");
+            return AltUrls(b.TrimEnd('/') + "/updates/" + appKey + ".json");
         }
 
         // 原地址 + 可能的 IP 直连后备（顺序即优先级，已去重）
@@ -542,15 +616,16 @@ namespace DshLauncher
 
         public static UpdateInfo Check()
         {
+            ResolveEdition();
+            string wantApp = TargetKey;
             Status = null; Detail = ""; Info = null;
+            List<string> cands = ManifestUrls(wantApp);
             if (!Configured())
             {
                 Status = "config";
                 Detail = "未配置更新源：在 launcher.ini 里加 update_url=你的地址，或用 DSH_UPDATE_BASE 环境变量重新构建";
                 return null;
             }
-            // 逐个候选试，第一个成功的就用。每个候选各自超时，避免一个死地址吃掉整个等待。
-            List<string> cands = ManifestUrls();
             if (cands.Count == 0)
             {
                 Status = "config";
@@ -619,10 +694,10 @@ namespace DshLauncher
             }
             JNode appNode = manifest["app"];
             string app = appNode == null ? null : appNode.AsStr(null);
-            if (app != AppKey)
+            if (app != wantApp)
             {
                 Status = "app";
-                Detail = "拿到的是别的软件的清单（app=" + (app ?? "null") + "）";
+                Detail = "拿到的是别的版本的清单（期望 app=" + wantApp + "，实际 app=" + (app ?? "null") + "）";
                 return null;
             }
             if (!Verify(manifest))
@@ -642,6 +717,7 @@ namespace DshLauncher
             Status = "newer";
             Detail = "发现新版本 " + ver + "（当前 " + Cfg.Ver + "）";
             var info = new UpdateInfo();
+            info.AppKey = wantApp;
             info.Version = ver;
             JNode u = manifest["url"]; info.Url = u == null ? "" : u.AsStr("");
             JNode sh = manifest["sha256"]; info.Sha256 = sh == null ? "" : sh.AsStr("");
@@ -713,7 +789,7 @@ namespace DshLauncher
         public static string Download(UpdateInfo info, Action<long, long> progress, Func<bool> cancel)
         {
             string path = Path.Combine(Path.GetTempPath(),
-                AppKey + "-new-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".exe");
+                TargetKey + "-new-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".exe");
             var sha = SHA256.Create();
             long done = 0;
             long want = info.Size;
@@ -803,7 +879,7 @@ namespace DshLauncher
         //      打出 ECHO is off.），所以 LastFail() 永远是 0、失败提示从来没出现过。改成 >"file" echo 2。
         //   ③ bat 名固定、换名窗口太短。现在 bat 名带 pid 与随机串，改名用重试循环（旧进程退出可能滞后），
         //      新包先复制到程序目录同盘的 .new，再做同目录 rename —— 不再有跨盘 move 这一失败点。
-        public static void InstallAndRestart(string newPath)
+        public static void InstallAndRestart(string newPath, string targetAppKey)
         {
             string cur = ExePath;
             string dir = Path.GetDirectoryName(cur);
@@ -826,11 +902,12 @@ namespace DshLauncher
                 throw new IOException("新版本复制不完整，已中止替换（原程序未改动）");
             }
 
+            string flagKey = string.IsNullOrEmpty(targetAppKey) ? TargetKey : targetAppKey;
             string tmp = Path.GetTempPath();
-            string bat = Path.Combine(tmp, "update_" + AppKey + "_" +
+            string bat = Path.Combine(tmp, "update_" + flagKey + "_" +
                 System.Diagnostics.Process.GetCurrentProcess().Id + "_" +
                 Guid.NewGuid().ToString("N").Substring(0, 6) + ".bat");
-            string failFlag = Path.Combine(tmp, "update_" + AppKey + ".fail");
+            string failFlag = Path.Combine(tmp, "update_" + flagKey + ".fail");
             TryDelete(failFlag);
 
             // 必须用 UTF-8 写：首行 chcp 65001 之后 cmd 就按 UTF-8 解释后续所有行。
@@ -890,7 +967,7 @@ namespace DshLauncher
         {
             try
             {
-                string p = Path.Combine(Path.GetTempPath(), "update_" + AppKey + ".fail");
+                string p = Path.Combine(Path.GetTempPath(), "update_" + TargetKey + ".fail");
                 if (!File.Exists(p)) return 0;
                 string v = File.ReadAllText(p, Encoding.UTF8).Trim();
                 int n;
@@ -901,7 +978,7 @@ namespace DshLauncher
 
         public static void CleanFail()
         {
-            TryDelete(Path.Combine(Path.GetTempPath(), "update_" + AppKey + ".fail"));
+            TryDelete(Path.Combine(Path.GetTempPath(), "update_" + TargetKey + ".fail"));
         }
 
         static void TryDelete(string p)
