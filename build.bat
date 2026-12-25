@@ -67,8 +67,8 @@ set ADMIN_SRC=
 if "%PURE_BUILD%"=="1" set DEF=/define:PURE_BUILD
 if "%ADMIN_BUILD%"=="1" if not "%PURE_BUILD%"=="1" set DEF=!DEF! /define:ADMIN_BUILD
 if "%ADMIN_BUILD%"=="1" set ADMIN_SRC=src\AdminForm.cs
-set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\TaskbarPinForm.cs src\PeerWindows.cs
-if "%PURE_BUILD%"=="1" set SOURCES=src\DSHLauncher.cs src\DefenderExclusions.cs src\AntivirusDecision.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TaskbarPinForm.cs src\PeerWindows.cs
+set SOURCES=src\DSHLauncher.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\WelcomeForm.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TutorialForm.cs src\GitHubGate.cs src\QueueForm.cs src\TaskbarPinForm.cs src\PeerWindows.cs
+if "%PURE_BUILD%"=="1" set SOURCES=src\DSHLauncher.cs src\UiKit.cs src\Mascot.cs src\Ini.cs src\Updater.cs src\AboutForm.cs src\Takeover.cs src\AsarArchive.cs src\TaskbarPinForm.cs src\PeerWindows.cs
 if "%ADMIN_BUILD%"=="1" set SOURCES=%SOURCES% src\AdminForm.cs
 %CSC% /nologo /target:winexe /optimize+ !DEF! /out:"%OUT%" ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^

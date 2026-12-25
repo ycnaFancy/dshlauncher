@@ -15,7 +15,7 @@ namespace DshLauncher
     // 现在的做法（v5.9.35）：
     //   把 app\ 里改过的补丁合并进单个 app.asar（保留底座里 2 万个未改文件的连续存储），
     //   Electron 启动时只顺序读一个归档文件 —— 任何杀软对「单个 240MB 文件」的扫描成本都极低。
-    //   同时如果 Defender 正在运行，进程排除仍然照常登记（双保险，两者不冲突）。
+    //   完全不依赖任何杀毒软件的白名单：不查杀软、不写排除、不弹 UAC，任何杀软下同样生效。
     //
     // 底座选择（重要）：
     //   固定用「官方未改归档」当底座，绝不用上一轮自己合成过的 app.asar 当底座，否则补丁删改和 offset 会累积错位。
@@ -31,6 +31,26 @@ namespace DshLauncher
         const string AppDirName = "app";
         const string BaseCopyName = "app.asar.launcher-base";
         const string SnapName = ".asar-merge-snap.txt";
+
+        // 闲时预合成开关：launcher.ini 的 asar_prewarm=1（默认开）/ 0 关
+        public static bool PrewarmEnabled
+        {
+            get
+            {
+                string v = null;
+                try { v = Ini.Get("asar_prewarm", "1"); } catch { }
+                if (v == null || v.Length == 0) return true;
+                v = v.Trim().ToLowerInvariant();
+                return !(v == "0" || v == "off" || v == "no" || v == "false");
+            }
+        }
+
+        public static string StampKeyFor(string dshExe)
+        {
+            string res = ResourcesOf(dshExe);
+            if (res == null) return "";
+            return "asar_merged_stamp_" + Math.Abs(res.ToLowerInvariant().GetHashCode()).ToString();
+        }
 
         // launcher.ini: asar_takeover=1（默认开）/ 0 关
         public static bool Enabled
@@ -171,7 +191,10 @@ namespace DshLauncher
 
         // 返回值：非 null 表示「本轮替换/新建过 app.asar」，若秒退或早退可传给 RollBack 恢复原归档。
         //         null 表示「本轮未改动 app.asar」（指纹一致无需重打 / 开关关闭 / 已回退官方归档启动等）。
-        public static string TakeOver(string dshExe)
+        public static string TakeOver(string dshExe) { return TakeOver(dshExe, false); }
+
+        // quiet=true 用于闲时预合成：后台静默执行，不打常规启动日志（结果由调用方汇报）。
+        public static string TakeOver(string dshExe, bool quiet)
         {
             if (!Enabled)
             {
@@ -182,7 +205,7 @@ namespace DshLauncher
             string res = ResourcesOf(dshExe);
             if (res == null)
             {
-                Log.W("没在 DSH 目录里找到 resources，跳过归档处理", Log.KindDim);
+                if (!quiet) Log.W("没在 DSH 目录里找到 resources，跳过归档处理", Log.KindDim);
                 return null;
             }
 
@@ -222,7 +245,7 @@ namespace DshLauncher
             }
 
             string snapPath = Path.Combine(res, SnapName);
-            Log.W("正在把解包目录的修改合并进 app.asar（让 Electron 只读一个文件，避开杀软逐文件扫描）…", Log.KindDim);
+            if (!quiet) Log.W("正在把解包目录的修改合并进 app.asar（让 Electron 只读一个文件，避开杀软逐文件扫描）…", Log.KindDim);
 
             var r = AsarArchive.BuildToTemp(baseAsar, appDir, Path.Combine(res, ArchiveName + ".unpacked"), snapPath);
             if (!r.Ok)
@@ -258,8 +281,9 @@ namespace DshLauncher
                 replaced = true;
                 try { Ini.Set(iniStampKey, stamp + "|" + new FileInfo(archive).Length.ToString()); } catch { }
 
-                Log.W("合成完成：改动/新增 " + r.ChangedCount + " 个文件、复用底座 " + r.UnchangedCount + " 个、外部原生资源 " +
-                      r.UnpackedCount + " 个（扫描 " + r.ScanMs + "ms，总耗时 " + r.ElapsedMs + "ms），现在走单归档快速启动", Log.KindGood);
+                if (!quiet)
+                    Log.W("合成完成：改动/新增 " + r.ChangedCount + " 个文件、复用底座 " + r.UnchangedCount + " 个、外部原生资源 " +
+                          r.UnpackedCount + " 个（扫描 " + r.ScanMs + "ms，总耗时 " + r.ElapsedMs + "ms），现在走单归档快速启动", Log.KindGood);
                 return replaced ? archive : null;
             }
             catch (Exception ex)

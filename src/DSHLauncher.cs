@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.38.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.38.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.39.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.39.0")]
 
 
 
@@ -35,7 +35,7 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.38";
+        public const string Ver = "v5.9.39";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -140,158 +140,6 @@ namespace DshLauncher
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         public const int SW_MAXIMIZE = 3;
         public const int SW_RESTORE = 9;
-    }
-
-    // 电源节流（Power Throttling / EcoQoS）对策
-    // 背景：从 explorer 派生的进程树在启动 3-4 秒后被系统按后台调度类接管，
-    // 每指令吞吐掉到 1/8.9（实测 bl11.exe kops 835k -> 92k、cycPerOp 2.90 -> 26.06）。
-    // 对策：对目标进程调 SetProcessInformation(ProcessPowerThrottling, ControlMask=1, StateMask=0)，
-    // 显式声明「要正常性能」。必须抢在接管之前落下（实测 1.2-2.2s 内最有效，晚一秒就烧掉一秒）。
-    internal static class PowerBoost
-    {
-        [StructLayout(LayoutKind.Sequential)]
-        struct PTI { public uint Version; public uint ControlMask; public uint StateMask; }
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool SetProcessInformation(IntPtr h, int cls, ref PTI info, int len);
-        [DllImport("kernel32.dll")]
-        static extern bool CloseHandle(IntPtr h);
-
-        const uint PROCESS_SET_INFORMATION = 0x0200;
-        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-        const int ProcessPowerThrottling = 4;
-        const int PTI_SIZE = 12;
-
-        public static int Applied;        // 累计成功写入次数
-        public static int Failed;         // 累计失败次数（权限不足/进程已退出，静默跳过）
-        public static bool FirstDone;     // 首批是否已落下
-        public static double FirstAtSec = -1;
-        static readonly Stopwatch Clock = Stopwatch.StartNew();
-
-        // 对单个 pid 打标记。失败不抛、不重试、不阻塞启动。
-        public static bool One(int pid)
-        {
-            IntPtr h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-            if (h == IntPtr.Zero) { Failed++; return false; }
-            try
-            {
-                var pi = new PTI();
-                pi.Version = 1;
-                pi.ControlMask = 1;   // 只管 PowerThrottling 这一位，别碰别的
-                pi.StateMask = 0;     // 0 = 关闭节流（要正常性能）
-                if (!SetProcessInformation(h, ProcessPowerThrottling, ref pi, PTI_SIZE)) { Failed++; return false; }
-                Applied++;
-                if (!FirstDone) { FirstDone = true; FirstAtSec = Clock.Elapsed.TotalSeconds; }
-                return true;
-            }
-            finally { CloseHandle(h); }
-        }
-
-        // 启动器自己也是 explorer 派生的，同样会被节流。必须在 Main 最前面调，
-        // 否则后面执行标记代码时自己已经在慢态里，生效延迟被自己拖长。
-        public static void Self()
-        {
-            try { One(Process.GetCurrentProcess().Id); } catch { }
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct PROCESSENTRY32W
-        {
-            public uint dwSize;
-            public uint cntUsage;
-            public uint th32ProcessID;
-            public IntPtr th32DefaultHeapID;
-            public uint th32ModuleID;
-            public uint cntThreads;
-            public uint th32ParentProcessID;
-            public int pcPriClassBase;
-            public uint dwFlags;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-            public string szExeFile;
-        }
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32W entry);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W entry);
-
-        // 取 rootPid 及其全部后代。一次 Toolhelp 快照，比 WMI 扫命令行快两个数量级，
-        // 也不会误抓用户正在用的其它实例（只按父 pid 走）。
-        public static List<int> Tree(int rootPid)
-        {
-            var kids = new Dictionary<int, List<int>>();
-            var res = new List<int>();
-            IntPtr snap = CreateToolhelp32Snapshot(0x2, 0);   // TH32CS_SNAPPROCESS
-            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) { res.Add(rootPid); return res; }
-            try
-            {
-                var e = new PROCESSENTRY32W();
-                e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
-                if (Process32FirstW(snap, ref e))
-                {
-                    do
-                    {
-                        int pid = (int)e.th32ProcessID;
-                        int ppid = (int)e.th32ParentProcessID;
-                        List<int> l;
-                        if (!kids.TryGetValue(ppid, out l)) { l = new List<int>(); kids[ppid] = l; }
-                        l.Add(pid);
-                    } while (Process32NextW(snap, ref e));
-                }
-            }
-            finally { CloseHandle(snap); }
-
-            var stack = new Stack<int>();
-            stack.Push(rootPid);
-            while (stack.Count > 0)
-            {
-                int cur = stack.Pop();
-                if (res.Contains(cur)) continue;
-                res.Add(cur);
-                List<int> l;
-                if (kids.TryGetValue(cur, out l)) foreach (int c in l) stack.Push(c);
-            }
-            if (res.Count == 0) res.Add(rootPid);
-            return res;
-        }
-
-        // 后台看护：每 300ms 对整棵树重打一次，直到 stop() 返回 true。
-        // 重打是必须的：①子进程在启动过程中陆续出现；②系统可能把调度类再压回去。
-        public static Thread Watch(int rootPid, Func<bool> stop, Action<string> log)
-        {
-            var th = new Thread(delegate ()
-            {
-                var seen = new HashSet<int>();
-                int rounds = 0;
-                while (true)
-                {
-                    if (stop != null) { try { if (stop()) break; } catch { } }
-                    List<int> ids;
-                    try { ids = Tree(rootPid); }
-                    catch { ids = new List<int>(); ids.Add(rootPid); }
-
-                    int fresh = 0;
-                    foreach (int pid in ids)
-                    {
-                        if (One(pid) && seen.Add(pid)) fresh++;
-                    }
-                    rounds++;
-                    if (fresh > 0 && log != null && rounds <= 8)
-                        log("标记：第 " + rounds + " 轮新增 " + fresh + " 个进程（树共 " + ids.Count +
-                            "），累计写入 " + Applied + " 次，首批 " +
-                            (FirstAtSec >= 0 ? FirstAtSec.ToString("0.00") + "s" : "-"));
-                    try { Thread.Sleep(300); } catch { break; }
-                }
-            });
-            th.IsBackground = true;
-            th.Priority = ThreadPriority.AboveNormal;
-            th.Start();
-            return th;
-        }
     }
 
     internal static class Ports
@@ -911,7 +759,11 @@ namespace DshLauncher
                         {
                             object c = mo["CommandLine"];
                             if (c == null) continue;
-                            if (c.ToString().IndexOf("mem-guard.mjs", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            string cs = c.ToString();
+                            if (cs.IndexOf("mem-guard.mjs", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            // 只匹配当前 profile 的看门狗：并行测试多个 DSH 实例时不会误杀别人的看门狗
+                            if (!string.IsNullOrEmpty(Cfg.ProfileDir) &&
+                                cs.IndexOf(Cfg.ProfileDir, StringComparison.OrdinalIgnoreCase) < 0) continue;
                             object id = mo["ProcessId"];
                             if (id == null) continue;
                             int v;
@@ -928,7 +780,8 @@ namespace DshLauncher
                 try
                 {
                     string cmd = GetCmd(p.Id);
-                    if (cmd != null && cmd.IndexOf("mem-guard.mjs", StringComparison.OrdinalIgnoreCase) >= 0) r.Add(p.Id);
+                    if (cmd != null && cmd.IndexOf("mem-guard.mjs", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        (string.IsNullOrEmpty(Cfg.ProfileDir) || cmd.IndexOf(Cfg.ProfileDir, StringComparison.OrdinalIgnoreCase) >= 0)) r.Add(p.Id);
                 }
                 catch { }
                 finally { try { p.Dispose(); } catch { } }
@@ -1072,9 +925,11 @@ namespace DshLauncher
         Process guardProc;
         // app.asar 接管后秒退时，回退归档并重跑一次（第二次不接管）。
         bool retryNoTakeover;
-        // 看门狗被拉起时用的端口。第 8 步可能用 DevToolsActivePort 纠正 Cfg.CdpPort，
+        // 看门狗被拉起时用的端口。启动流程可能用 DevToolsActivePort 纠正 Cfg.CdpPort，
         // 纠正后必须让看门狗跟上，否则它一直盯旧端口，一路空转到 idle 自退。
         int guardPort;
+        bool guardStarted;   // 看门狗延后就绪后再挂，避免冷启动头几秒抢 CPU / 触发强制回收
+        volatile bool prewarmRunning;
         bool anyLog;
 
         int P(double v) { int r = (int)Math.Round(v * sc); return r < 1 && v > 0 ? 1 : r; }
@@ -1315,9 +1170,16 @@ namespace DshLauncher
             else if (lastFail == 2) Log.W("上次更新替换失败：新包就位失败，已把旧程序还原并重新拉起，当前仍是旧版本", Log.KindBad);
             else if (lastFail == 3) Log.W("上次更新：新程序拉起失败，已把旧程序还原，当前仍是旧版本", Log.KindBad);
             if (lastFail != 0) Updater.CleanFail();
+            CleanLegacyDefenderIni();
             Log.W("点击「启动」开始", Log.KindDim);
             Shown += (o, e) =>
             {
+                if (Program.AutoLaunch)
+                {
+                    BeginInvoke(new Action(() => { OnStart(null, EventArgs.Empty); }));
+                    return;
+                }
+                TryStartPrewarmSoon();
                 Task.Run(() =>
                 {
                     // 开机先把 DSH 定位一遍：命中就写日志并记进 ini，
@@ -1342,6 +1204,7 @@ namespace DshLauncher
                     catch { }
                 });
                 Task.Run(() => { RefreshProcs(); });
+                TryStartPrewarmSoon();
                 BeginCheckUpdate(true);      // 启动时静默查一次，有新版本才弹窗（按当前版本身份选清单）
 #if !PURE_BUILD
                 // v5.0：首次启动弹一次固定 deepy 感谢页，非模态、不阻断核心流程
@@ -1568,17 +1431,76 @@ namespace DshLauncher
             try { BeginInvoke(a); } catch { }
         }
 
-        // 由后台启动线程调用；BeginInvoke 立刻返回，弹窗由 UI 线程显示，不阻塞 DSH 拉起。
-        void NotifyAntivirusNotice(string message)
+        // v5.9.39 起：不再读写杀毒白名单、不弹 UAC、不查杀软 WMI、不弹放行提示框。
+        // 加速只依赖「单归档 app.asar」本身，任何杀软都同样生效。
+        void CleanLegacyDefenderIni()
         {
-            UiPost(delegate
+            try
+            {
+                string iniPath = Ini.File;
+                if (string.IsNullOrEmpty(iniPath) || !File.Exists(iniPath)) return;
+                string[] lines = File.ReadAllLines(iniPath);
+                var keep = new List<string>();
+                bool changed = false;
+                foreach (string ln in lines)
+                {
+                    string t = (ln ?? "").TrimStart();
+                    if (t.StartsWith("defender_excl_", StringComparison.OrdinalIgnoreCase)) { changed = true; continue; }
+                    keep.Add(ln);
+                }
+                if (changed) File.WriteAllLines(iniPath, keep.ToArray(), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        // 闲时预合成：启动器空闲、DSH 未在运行、且合并开关开启时，后台提前把补丁合并进 app.asar。
+        // 用户之后点「启动」时 3b 指纹直接命中，省掉首次合并的几秒。
+        // 绝不阻塞 UI、绝不与启动抢锁：busy 或 DSH 一出现立即放弃/退出。
+        void TryStartPrewarmSoon()
+        {
+            string p = Cfg.DshExe;
+            if (p == null) { try { p = Ini.Get("dsh_exe", null); } catch { } }
+            if (p == null || p.Length == 0) return;
+            MaybePrewarmArchive(p);
+        }
+
+        void MaybePrewarmArchive(string dshPath)
+        {
+            if (prewarmRunning) return;
+            if (!Takeover.Enabled || !Takeover.PrewarmEnabled) return;
+            prewarmRunning = true;
+            Task.Run(() =>
             {
                 try
                 {
-                    MessageBox.Show(this, message, "启动加速 · 杀毒软件放行提示",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Thread.Sleep(3000);   // 让开界面启动、自动定位与检查更新
+                    if (busy || IsDisposed || dshPath == null) return;
+                    if (Procs.CountDsh() > 0) return;   // DSH 已在运行：不能替换它正在用的 app.asar
+                    string iniStampKey = Takeover.StampKeyFor(dshPath);
+                    string iniVal = Ini.Get(iniStampKey, "");
+                    string res = Takeover.ResourcesOf(dshPath);
+                    if (res != null)
+                    {
+                        string appDir = Path.Combine(res, "app");
+                        string arch = Path.Combine(res, "app.asar");
+                        if (Directory.Exists(appDir) && File.Exists(arch))
+                        {
+                            string stamp = AsarArchive.ComputeAppStamp(appDir);
+                            if (!string.IsNullOrEmpty(stamp) && iniVal.StartsWith(stamp + "|", StringComparison.Ordinal))
+                                return;   // 已是最新，无事可做
+                        }
+                    }
+                    Log.W("闲时预合成：趁 DSH 未运行，提前把补丁合并进 app.asar（点启动时零等待）", Log.KindDim);
+                    if (busy || Procs.CountDsh() > 0) return;
+                    string moved = Takeover.TakeOver(dshPath, true);
+                    if (moved != null && File.Exists(moved))
+                        Log.W("闲时预合成完成：补丁已同步进单归档 app.asar", Log.KindGood);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Log.W("闲时预合成跳过：" + ex.Message, Log.KindDim);
+                }
+                finally { prewarmRunning = false; }
             });
         }
 
@@ -1939,31 +1861,25 @@ namespace DshLauncher
                     return;
                 }
                 Log.W("未在运行，准备拉起", Log.KindDim);
-                // 启动前先识别当前生效的杀毒：Defender 启用时自动确保进程排除；关闭时跳过；
-                // 第三方接管时不碰它的设置，返回明确的放行指引异步提示用户。任何分支都不拦启动。
-                string avNotice = DefenderExclusions.Ensure(exe);
-                if (avNotice != null) NotifyAntivirusNotice(avNotice);
+                // 不查杀软 WMI、不写 Defender 排除、不弹 UAC 或放行框：
+                // 加速完全由下一步的单归档 app.asar 承担，对任何杀软一视同仁。
 
-                Log.W("第 3 步：准备 profile", Log.KindDim);
+                Log.W("第 3 步：准备 profile 与单归档 app.asar", Log.KindDim);
                 string profile = Cfg.ProfileDir;
                 Log.W("profile（exe 同目录）：" + profile, Log.KindDim);
 
-                // 端口必须真的空闲。上一轮 DSH 退出后 Chromium 的调试端口可能还被 TIME_WAIT /
-                // 僵尸监听占着，硬用 9439 会让 --remote-debugging-port 静默失效：
-                // DSH 照常起、窗口照常画完，但 /json/list 永远拒绝连接 —— 就是界面上看到的
-                // 「窗口=明明渲染好了，计时却一直转」。所以先探再定，被占就顺延（仍在 9300-9500 内）。
+                // 端口必须真的空闲，被占就顺延（仍在 9300-9500 内）。
                 int wantPort = Cfg.CdpPort;
                 if (!Ports.IsFree(wantPort))
                 {
                     int picked = Ports.Pick(wantPort + 1, Cfg.CdpPortMax);
                     Log.W("端口 " + wantPort + " 被占用，改用 " + picked, Log.KindBad);
-                    Log.W("  被占用时 Chromium 会静默放弃调试端口，界面能画完但 CDP 永远连不上", Log.KindDim);
                     wantPort = picked;
                 }
                 else Log.W("调试端口 " + wantPort + " 空闲", Log.KindDim);
                 Cfg.CdpPort = wantPort;
 
-                // 清掉上一轮留下的 DevToolsActivePort，否则第 8 步可能读到旧端口
+                // 清掉上一轮留下的 DevToolsActivePort，否则后面可能读到旧端口
                 try
                 {
                     string dap = Path.Combine(profile, "DevToolsActivePort");
@@ -1971,26 +1887,23 @@ namespace DshLauncher
                 }
                 catch { }
 
-                // 3b：把 resources\app\ 里的补丁增量合并回单个 app.asar，让 Electron 只顺序读一个归档文件，
-                // 避免解包模式下 2 万多个小文件被各杀毒软件逐个实时扫描导致冷启动几十秒。
-                // 合成失败或 asar_takeover=0 都只是"跳过合并"，照旧用现有 app.asar 启动。
-                Log.W("第 3b 步：合并补丁到 app.asar（单归档快速加载）", Log.KindDim);
+                // 把 resources\app\ 补丁合并进单个 app.asar（已有指纹短路，未变时直接秒回）。
                 string movedArchive = null;
                 if (retryNoTakeover)
                 {
-                    Log.W("重试轮：跳过接管，按归档原样启动", Log.KindDim);
+                    Log.W("重试轮：跳过归档合并，按现有 app.asar 原样启动", Log.KindDim);
                 }
                 else
                 {
                     try { movedArchive = Takeover.TakeOver(exe); }
                     catch (Exception tex)
                     {
-                        Log.W("接管流程出错（" + tex.GetType().Name + " " + tex.Message + "），本轮继续用归档", Log.KindBad);
+                        Log.W("合并归档出错（" + tex.GetType().Name + " " + tex.Message + "），本轮继续用现有归档", Log.KindBad);
                         movedArchive = null;
                     }
                 }
 
-                Log.W("第 4 步：拉起 DSH 进程", Log.KindDim);
+                Log.W("第 4 步：拉起 DSH 并等待主窗口（每 100ms 检测一次）", Log.KindDim);
                 var psi = new ProcessStartInfo(exe);
                 psi.Arguments = "--user-data-dir=\"" + profile + "\" --remote-debugging-port=" + Cfg.CdpPort + " --no-proxy-server";
                 psi.UseShellExecute = false;
@@ -2014,73 +1927,50 @@ namespace DshLauncher
                     return;
                 }
                 spawnedHost = child;
-                Log.W("已拉起，pid=" + child.Id, Log.KindGood);
+                double sinceLaunch = 0;
+                double launchMs = 0;
+                var swLaunch = Stopwatch.StartNew();
+                Log.W("已拉起，pid=" + child.Id + "（" + swLaunch.ElapsedMilliseconds + "ms 返回）", Log.KindGood);
 
-                // 拉起后立刻标记：节流在 3-4 秒后接管，这一批必须抢在前面。
-                // 只用 Toolhelp 按父 pid 收子进程，不扫命令行（更快，也不会误抓别的实例）。
-                Log.W("第 4b 步：解除电源节流（对整棵新进程树）", Log.KindDim);
-                StartBoost(child.Id);
-
-                Log.W("第 5 步：拉起内存看门狗", Log.KindDim);
-                StartGuard();
-
-                Log.W("第 6 步：检查秒退", Log.KindDim);
-                Thread.Sleep(3000);
-                try
-                {
-                    if (child.HasExited)
-                    {
-                        int code = -1;
-                        try { code = child.ExitCode; } catch { }
-                        Log.W("DSH 在 3 秒内退出了，退出码 " + code, Log.KindBad);
-                        if (code == 9)
-                            Log.W("退出码 9 是 Electron 秒退：多半是 profile 目录不可写，或继承的 ELECTRON_RUN_AS_NODE 没被清掉", Log.KindBad);
-                        // 本轮改过归档名：先把归档改回去，再用归档原样重跑一次。
-                        // 重试轮不接管，所以最坏情况就退回到"和以前一模一样"的启动路径。
-                        if (movedArchive != null)
-                        {
-                            Takeover.RollBack(movedArchive);
-                            Log.W("接管后秒退：已回退归档，改用归档原样重试一次", Log.KindBad);
-                            retryNoTakeover = true;
-                            try { RestartGuard(); } catch { }
-                            DoLaunch();
-                            return;
-                        }
-                        Finish(false, "秒退 " + code);
-                        return;
-                    }
-                }
-                catch { }
-
-                Log.W("第 7 步：等待 DSH 窗口出现（最多 " + Cfg.HostWaitSec + " 秒）", Log.KindDim);
+                // 统一轮询：100ms 一轮同时盯「是否退出」与「主窗口是否出现」。
+                // 不再死睡 3 秒，窗口一画出来立刻进 CDP 就绪判定。
                 Process host = null;
-                int waitMs = 0;
                 bool diedEarly = false;
-                while (waitMs < Cfg.HostWaitSec * 1000)
+                int earlyExitCode = -1;
+                while (true)
                 {
+                    try
+                    {
+                        if (child.HasExited)
+                        {
+                            diedEarly = true;
+                            try { earlyExitCode = child.ExitCode; } catch { }
+                            break;
+                        }
+                    }
+                    catch { }
                     host = Procs.FindHost();
                     if (host != null) break;
-                    // 只在窗口还没出现时算「早死」：那时它一定没跑到能用的状态。
-                    // 3 秒判据只能抓立即崩溃，Electron 加载十几秒后再崩的抓不到 —— 这里补上。
-                    try { if (child.HasExited) { diedEarly = true; break; } } catch { }
-                    Thread.Sleep(150);
-                    waitMs += 150;
+                    Thread.Sleep(100);
+                    launchMs = swLaunch.Elapsed.TotalMilliseconds;
+                    if (launchMs >= Cfg.HostWaitSec * 1000.0) break;
                 }
+                sinceLaunch = swLaunch.Elapsed.TotalSeconds;
+
                 if (diedEarly)
                 {
-                    int code2 = -1;
-                    try { code2 = child.ExitCode; } catch { }
-                    Log.W("DSH 在窗口出现前就退出了，退出码 " + code2, Log.KindBad);
+                    Log.W("DSH 在窗口出现前就退出了（" + sinceLaunch.ToString("0.0") + "s），退出码 " + earlyExitCode, Log.KindBad);
+                    if (earlyExitCode == 9)
+                        Log.W("退出码 9 是 Electron 秒退：多半是 profile 目录不可写，或继承的 ELECTRON_RUN_AS_NODE 没被清掉", Log.KindBad);
                     if (movedArchive != null)
                     {
                         Takeover.RollBack(movedArchive);
-                        Log.W("接管后早退：已回退归档，改用归档原样重试一次", Log.KindBad);
+                        Log.W("合并归档后早退：已回滚归档，改用原归档重试一次", Log.KindBad);
                         retryNoTakeover = true;
-                        try { RestartGuard(); } catch { }
                         DoLaunch();
                         return;
                     }
-                    Finish(false, "早退 " + code2);
+                    Finish(false, "早退 " + earlyExitCode);
                     return;
                 }
                 if (host == null)
@@ -2089,15 +1979,14 @@ namespace DshLauncher
                 }
                 else
                 {
-                    Log.W("窗口已出现，耗时 " + (waitMs / 1000.0).ToString("0.0") + "s", Log.KindGood);
+                    Log.W("主窗口已出现，拉起后耗时 " + sinceLaunch.ToString("0.0") + "s", Log.KindGood);
                     IntPtr h = host.MainWindowHandle;
                     bool zoomed = Native.IsZoomed(h);
                     Native.ShowWindowAsync(h, Native.SW_MAXIMIZE);
                     Log.W(zoomed ? "窗口已是最大化，跳过" : "DSH 主窗口已最大化", Log.KindGood);
                 }
 
-                Log.W("第 8 步：等待界面画完（最多 " + Cfg.RenderWaitSec + " 秒）", Log.KindDim);
-                Log.W("  判据是 CDP：节点数/输入框/body 高度（不是肉眼看窗口）", Log.KindDim);
+                Log.W("第 5 步：等待界面画完并就绪（CDP 真实判据）", Log.KindDim);
                 int renderMs = 0;
                 int refused = 0;
                 bool portFixed = false;
@@ -2106,7 +1995,6 @@ namespace DshLauncher
                 {
                     CdpState st = Cdp.Probe(Cfg.CdpPort);
 
-                    // 调试端口连不上：先试着自己纠正一次（读 Chromium 写的 DevToolsActivePort）
                     if (!st.Ok && st.Error == "debug port refused")
                     {
                         refused++;
@@ -2128,7 +2016,6 @@ namespace DshLauncher
                     }
                     if (st.Painted)
                     {
-                        // 命中判据还不够：加载后段节点数仍在涨，连续两轮不涨才算稳定
                         CdpState prev = st;
                         CdpState cur = st;
                         bool stable = false;
@@ -2170,8 +2057,8 @@ namespace DshLauncher
                           " 高度=" + (st.Ok ? st.Height.ToString() : "-") +
                           (st.Ok || st.Error.Length == 0 ? "" : " [" + st.Error + "]"),
                           st.Ok ? Log.KindDim : Log.KindBad);
-                    Thread.Sleep(3000);
-                    renderMs += 3000;
+                    Thread.Sleep(1000);
+                    renderMs += 1000;
                 }
 
                 if (okState == null)
@@ -2186,16 +2073,17 @@ namespace DshLauncher
                     return;
                 }
 
-                Log.W("DSH 界面就绪：" + (renderMs / 1000.0).ToString("0.0") + "s，" +
+                Log.W("DSH 界面就绪：拉起后 " + swLaunch.Elapsed.TotalSeconds.ToString("0.0") + "s，" +
                       "DOM 节点=" + okState.Nodes +
                       " 输入框已挂载 高度=" + okState.Height +
                       "，标题「" + okState.Title + "」", Log.KindGood);
+
+                // 内存看门狗延后就绪后再挂：避免冷启动最忙的几秒注入 JS 或回收内存造成硬缺页回读。
+                Log.W("第 6 步：拉起内存看门狗（后台维护，不影响启动）", Log.KindDim);
+                StartGuard();
+                guardStarted = true;
+
                 double total = startedAt > DateTime.MinValue ? (DateTime.Now - startedAt).TotalSeconds : 0;
-                if (PowerBoost.FirstAtSec >= 0)
-                    Log.W("电源节流：首批生效 " + PowerBoost.FirstAtSec.ToString("0.00") + "s，累计写入 " + PowerBoost.Applied +
-                          " 次，失败 " + PowerBoost.Failed + " 次（多为进程已退出，不影响启动）", Log.KindDim);
-                else
-                    Log.W("电源节流：一次都没写进去（失败 " + PowerBoost.Failed + " 次），本轮按原速跑", Log.KindDim);
                 Log.W("=== 完成 · 全程 " + total.ToString("0.0") + "s ===", Log.KindGood);
                 Finish(true, "就绪");
             }
@@ -2310,54 +2198,33 @@ namespace DshLauncher
             }
         }
 
-        // 端口在启动过程中被纠正（第 8 步读 DevToolsActivePort）后，看门狗必须换端口重起。
-        // 不重起的话它永远盯着拉起时那个端口：每 90 秒记一次「no app renderer」，
-        // 累计 20 轮（30 分钟）后自己退出，期间一次内存都不回收。
+        // 端口在启动过程中被纠正后，看门狗若已启动则换端口重起；尚未启动则只需更新记录。
         void RestartGuard()
         {
             if (guardPort == Cfg.CdpPort) return;
+            if (!guardStarted)
+            {
+                guardPort = Cfg.CdpPort;
+                return;
+            }
             Log.W("看门狗端口从 " + guardPort + " 改为 " + Cfg.CdpPort + "，重起看门狗", Log.KindDim);
             try { if (guardProc != null && !guardProc.HasExited) guardProc.Kill(); } catch { }
             try { guardProc = null; } catch { }
-            // 锁文件按 tag=auto 让位：旧进程必须真的死掉，否则新进程拿到锁就直接退出。
             Procs.KillGuard();
             StartGuard();
         }
+    }
 
-        // 电源节流看护：300ms 一轮把整棵新进程树摘出后台调度类，直到就绪或失败收尾。
-        // 这是「启动器侧标记」的全部实现，不依赖任何外部 exe。
-        void StartBoost(int rootPid)
-        {
-            try
-            {
-                List<int> first = PowerBoost.Tree(rootPid);
-                int hit = 0;
-                foreach (int pid in first) if (PowerBoost.One(pid)) hit++;
-                Log.W("标记：首批 " + first.Count + " 个进程，写入 " + hit + " 个，生效 " +
-                      (PowerBoost.FirstAtSec >= 0 ? PowerBoost.FirstAtSec.ToString("0.00") + "s" : "-"),
-                      hit > 0 ? Log.KindGood : Log.KindDim);
-                PowerBoost.Watch(rootPid, delegate () { return !busy; }, delegate (string s) { Log.W(s, Log.KindDim); });
-            }
-            catch (Exception ex)
-            {
-                // 标记失败不阻塞启动：退化成本来的慢启动，功能不受影响。
-                Log.W("标记跳过：" + ex.Message, Log.KindDim);
-            }
-        }
-    }internal static class Program
+    internal static class Program
     {
+        // 自动化测试用：--autolaunch 打开窗口后自动点一次「启动」。
+        public static bool AutoLaunch;
+
         [STAThread]
         static void Main(string[] args)
         {
-            // 提权助手模式：同一个 exe 被主界面用 runas 拉起，只写排除、回读验证，不建窗体。
-            if (DefenderExclusions.IsHelper(args))
-            {
-                Environment.ExitCode = DefenderExclusions.RunHelper(args);
-                return;
-            }
-            // 第一件事：把自己摘出节流。explorer 派生的进程在 3-4 秒后被按后台调度类接管，
-            // 到那时再执行下面的标记逻辑，等于让标记代码自己在慢态里爬。
-            PowerBoost.Self();
+            foreach (string a in args)
+                if (string.Equals(a, "--autolaunch", StringComparison.OrdinalIgnoreCase)) AutoLaunch = true;
             Dpi.Enable();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
