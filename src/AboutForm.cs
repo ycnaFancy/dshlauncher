@@ -137,7 +137,11 @@ namespace DshLauncher
 
             Label qrText = new Label();
             qrText.AutoSize = false;
+#if PURE_BUILD
+            qrText.Text = "遇到安装、适配、启动加速的问题，扫码进群问。\r\n纯净版不包含教程、排队与远程服务模块。";
+#else
             qrText.Text = "遇到安装、适配、排队的问题，扫码进群问。\r\n远程操作请走主界面「远程排队」，排队免费，无需登录。";
+#endif
             qrText.Font = new Font("Microsoft YaHei UI", 10f);
             qrText.ForeColor = Ui.Grey;
             qrText.Location = new Point(P(208), P(494));

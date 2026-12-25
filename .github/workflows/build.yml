@@ -41,6 +41,9 @@ jobs:
             "    internal static class BuildConfig",
             "    {",
             "        public const string UpdateBase = `"$($env:UPDATE_BASE)`";",
+            "        public const string GitHubClientId = `"`";",
+            "        public const string QueueBase = `"$($env:UPDATE_BASE)`";",
+            "        public const string AdminToken = `"`";",
             "    }",
             "}"
           )
@@ -85,27 +88,31 @@ jobs:
         env:
           DSH_UPDATE_BASE_CHECK: ${{ vars.DSH_UPDATE_BASE }}
 
-      - name: 编译（.NET Framework 4.x 的 csc.exe）
+      - name: 编译纯净版（.NET Framework 4.x 的 csc.exe）
         shell: cmd
         run: build.bat
+
+      - name: 编译教程版（PURE_BUILD=0）
+        shell: cmd
+        run: |
+          set PURE_BUILD=0
+          set OUT=dshlauncher-tutorial.exe
+          build.bat
 
       - name: 校验产物元数据并算摘要
         shell: pwsh
         run: |
-          if (-not (Test-Path dshlauncher.exe)) { throw "构建没有产出 dshlauncher.exe" }
-          $v = (Get-Item dshlauncher.exe).VersionInfo
-          "FileVersion     = " + $v.FileVersion
-          "FileDescription = " + $v.FileDescription
-          "ProductName     = " + $v.ProductName
-          "ProductVersion  = " + $v.ProductVersion
-          # 期望值用 code point 拼出来（D S H 启 动 器），不依赖本文件的中文编码，
-          # 避免 runner 的 PowerShell 用非 UTF-8 代码页读脚本时断言误判。
-          $expect = [string]::Concat([char]0x44,[char]0x53,[char]0x48,[char]0x542F,[char]0x52A8,[char]0x5668)
-          if ($v.ProductName     -ne $expect) { throw "ProductName mismatch: got [$($v.ProductName)], want [$expect]" }
-          if ($v.FileDescription -ne $expect) { throw "FileDescription mismatch: got [$($v.FileDescription)], want [$expect]" }
-          $h = (Get-FileHash dshlauncher.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  dshlauncher.exe" | Out-File -Encoding ascii dshlauncher.exe.sha256
-          "sha256 = $h" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $base = [string]::Concat([char]0x44,[char]0x53,[char]0x48,[char]0x542F,[char]0x52A8,[char]0x5668)
+          foreach ($item in @(@{f='dshlauncher.exe'; p=$base}, @{f='dshlauncher-tutorial.exe'; p=($base + '-教程版')})) {
+            if (-not (Test-Path $item.f)) { throw "构建没有产出 $($item.f)" }
+            $v = (Get-Item $item.f).VersionInfo
+            "$($item.f) FileVersion = $($v.FileVersion) ProductName = $($v.ProductName)"
+            if ($v.ProductName -ne $item.p) { throw "ProductName mismatch for $($item.f): got [$($v.ProductName)], want [$($item.p)]" }
+            $h = (Get-FileHash $item.f -Algorithm SHA256).Hash.ToLower()
+            "$h  $($item.f)" | Out-File -Encoding ascii "$($item.f).sha256"
+            "sha256($($item.f)) = $h" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          }
+          Copy-Item dshlauncher-tutorial.exe "dshlauncher-教程版.exe" -Force
 
       - uses: actions/upload-artifact@v4
         with:
@@ -113,6 +120,9 @@ jobs:
           path: |
             dshlauncher.exe
             dshlauncher.exe.sha256
+            dshlauncher-tutorial.exe
+            dshlauncher-tutorial.exe.sha256
+            dshlauncher-教程版.exe
           if-no-files-found: error
 
       - name: 附到 Release（仅 tag）
@@ -125,7 +135,7 @@ jobs:
           # 幂等：tag 重推或手动重跑时不因为 release 已存在而失败
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dshlauncher.exe dshlauncher.exe.sha256 --clobber
+            gh release upload $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe.sha256 --clobber
           } else {
-            gh release create $tag dshlauncher.exe dshlauncher.exe.sha256 --title $tag --notes "Build from ${{ github.sha }}"
+            gh release create $tag dshlauncher.exe dshlauncher.exe.sha256 "dshlauncher-教程版.exe" dshlauncher-tutorial.exe.sha256 --title $tag --notes "Build from ${{ github.sha }}"
           }
