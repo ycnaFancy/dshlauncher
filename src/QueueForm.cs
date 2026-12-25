@@ -334,17 +334,19 @@ namespace DshLauncher
 
         public static void ShowSingleton(IWin32Window owner)
         {
+            QueueForm inst;
             lock (Gate)
             {
                 if (instance != null && !instance.IsDisposed)
                 {
-                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
-                    instance.Activate();
+                    inst = instance;
+                    PeerWindows.ActivatePeer(inst);
                     return;
                 }
                 instance = new QueueForm();
+                inst = instance;
             }
-            instance.Show(owner);
+            PeerWindows.ShowPeer(inst, true);
         }
 
         public QueueForm()
@@ -356,7 +358,8 @@ namespace DshLauncher
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
             ClientSize = new Size(P(560), P(778));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);

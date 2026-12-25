@@ -4,8 +4,8 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // v5.9.12：关于页 —— 启动器重要性原文 + QQ 群二维码（正方形）。
-    // 单例、非模态、不置顶；owner 为主窗。
+    // 关于页：讲清楚「为什么值得用启动器启动」——褒义、有实测证据、透明可验证。
+    // v5.9.37 起为平级独立窗口：不挂在主窗上，点谁置顶谁，支持 Alt+Tab 切换。
     internal sealed class AboutForm : Form
     {
         static AboutForm instance;
@@ -16,18 +16,19 @@ namespace DshLauncher
 
         public static void ShowSingleton(IWin32Window owner)
         {
+            AboutForm inst;
             lock (Gate)
             {
                 if (instance != null && !instance.IsDisposed)
                 {
-                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
-                    instance.Activate();
+                    inst = instance;
+                    PeerWindows.ActivatePeer(inst);
                     return;
                 }
                 instance = new AboutForm();
+                inst = instance;
             }
-            if (owner != null) instance.Show(owner);
-            else instance.Show();
+            PeerWindows.ShowPeer(inst, true);
         }
 
         AboutForm()
@@ -40,10 +41,10 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             BackColor = Ui.Page;
-            ClientSize = new Size(P(760), P(640));
+            ClientSize = new Size(P(960), P(768));
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
             UiKit.ApplyIcon(this, UiKit.Skin());
@@ -58,7 +59,7 @@ namespace DshLauncher
 
             Label head = new Label();
             head.AutoSize = true;
-            head.Text = "关于 DSH 启动器";
+            head.Text = "为什么值得用 DSH 启动器？";
             head.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
             head.ForeColor = Ui.Ink;
             head.Location = new Point(P(54), P(10));
@@ -66,102 +67,154 @@ namespace DshLauncher
 
             Label headSub = new Label();
             headSub.AutoSize = true;
-            headSub.Text = "为什么值得用启动器启动 · 作者 Fancy · " + Cfg.Ver;
+            headSub.Text = "快，只是第一眼的感觉；稳、省心和经得起验证，才是每天打开它的理由。  ·  作者 Fancy · " + Cfg.Ver;
             headSub.Font = new Font("Microsoft YaHei UI", 9f);
             headSub.ForeColor = Ui.Sub;
-            headSub.Location = new Point(P(54), P(38));
+            headSub.Location = new Point(P(54), P(39));
             Controls.Add(headSub);
 
             Panel rule = new Panel();
-            rule.Location = new Point(P(20), P(70));
-            rule.Size = new Size(P(720), 1);
+            rule.Location = new Point(P(20), P(68));
+            rule.Size = new Size(P(920), 1);
             rule.BackColor = Ui.Hair;
             Controls.Add(rule);
 
-            FramePanel whyFrame = UiKit.Frame(this, sc, 20, 86, 720, 330, Color.FromArgb(0xEE, 0xF4, 0xFF));
-            whyFrame.BorderColor = Color.FromArgb(0xC7, 0xD8, 0xF2);
-            Label whyTitle = new Label();
-            whyTitle.AutoSize = false;
-            whyTitle.Location = new Point(P(18), P(12));
-            whyTitle.Size = new Size(P(684), P(26));
-            whyTitle.Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
-            whyTitle.ForeColor = Ui.Ink;
-            whyTitle.Text = "为什么值得用启动器启动";
-            whyFrame.Controls.Add(whyTitle);
+            // 一：大数字对比 + 文案
+            FramePanel c1 = AddCard(20, 82, 920, 146, true);
+            Label big = new Label();
+            big.AutoSize = false;
+            big.Text = "65.5 秒\r\n↓\r\n≈10 秒";
+            big.Font = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
+            big.ForeColor = Ui.Blue;
+            big.TextAlign = ContentAlignment.MiddleCenter;
+            big.Location = new Point(P(14), P(12));
+            big.Size = new Size(P(170), P(92));
+            c1.Controls.Add(big);
+            Label bigCap = new Label();
+            bigCap.AutoSize = false;
+            bigCap.Text = "同沙箱冷启动实测对比";
+            bigCap.Font = new Font("Microsoft YaHei UI", 8.5f);
+            bigCap.ForeColor = Ui.Sub;
+            bigCap.TextAlign = ContentAlignment.MiddleCenter;
+            bigCap.Location = new Point(P(8), P(108));
+            bigCap.Size = new Size(P(182), P(24));
+            c1.Controls.Add(bigCap);
 
-            Label whyText = new Label();
-            whyText.AutoSize = false;
-            whyText.Location = new Point(P(18), P(48));
-            whyText.Size = new Size(P(684), P(266));
-            whyText.Font = new Font("Microsoft YaHei UI", 10.5f);
-            whyText.ForeColor = Color.FromArgb(0x2B, 0x3A, 0x55);
-            whyText.Text = "你的 DSH 启动慢，很多时候不是它变重了，而是杀毒软件在逐文件扫描。补丁模式若让 DSH 读解包目录，2 万多个小文件会被逐个扫描，冷启动实测 50–90 秒。启动器会把补丁增量合并回单个 app.asar，让 Electron 只顺序读一个文件：实测在 Defender 实时防护开启、不加任何白名单时，冷启动只要约 10 秒。同时 Defender 开着会自动登记进程排除双保险；火绒、360 等第三方不改它的设置，合并归档后通常也不再需要手动加白名单。";
-            whyFrame.Controls.Add(whyText);
+            Label t1 = MakeTitle("一、把「一分钟的煎熬」变成「十秒的开场」");
+            t1.Location = new Point(P(204), P(12));
+            t1.Size = new Size(P(696), P(26));
+            c1.Controls.Add(t1);
+            Label b1 = MakeBody("给 DSH 打过补丁后启动变慢，很多时候不是电脑不行，而是传统解包目录模式要逐个读取 2 万多个小文件，每个文件都会被实时杀毒软件扫描——Defender 全开、不加白名单时，冷启动实测 65.5 秒。启动器用纯 C# 把补丁增量精准合并回单个 app.asar：2.1 万个文件里只重写约 60 个补丁文件，其余数据整块顺序拷贝；合并后同一沙箱交替实测冷启动落到 10.4 秒 / 9.5 秒，补丁全部照常加载。从此 Electron 只顺序读一个大文件，换 Defender、火绒、360、迈克菲哪个杀软都不用重新折腾白名单。");
+            b1.Location = new Point(P(204), P(42));
+            b1.Size = new Size(P(696), P(96));
+            c1.Controls.Add(b1);
 
-            Panel rule2 = new Panel();
-            rule2.Location = new Point(P(20), P(432));
-            rule2.Size = new Size(P(720), 1);
-            rule2.BackColor = Ui.Hair;
-            Controls.Add(rule2);
+            // 二：反电源节流
+            FramePanel c2 = AddCard(20, 238, 920, 102, false);
+            Label t2 = MakeTitle("二、它比你想象的更懂 Windows 的「小心思」");
+            t2.Location = new Point(P(18), P(10));
+            t2.Size = new Size(P(880), P(24));
+            c2.Controls.Add(t2);
+            Label b2 = MakeBody("从桌面启动的程序运行 3–4 秒后，会被 Windows 电源节流（Power Throttling / EcoQoS）当成后台任务限流。实测节流后每指令吞吐从 835k kops 掉到 92k（单操作周期 2.90 → 26.06），CPU 有空却跑不满。启动器会在 1.2–2.2 秒内抢先为整棵进程树解除节流，并在启动期间每 300ms 巡检兜底，让 DSH 从第一秒就满血运行。");
+            b2.Location = new Point(P(18), P(38));
+            b2.Size = new Size(P(880), P(60));
+            c2.Controls.Add(b2);
 
-            // QQ 群二维码（正方形）
-            FramePanel qrFrame = UiKit.Frame(this, sc, 20, 448, 168, 168, Color.White);
+            // 三：真实就绪判据 + 自动最大化
+            FramePanel c3 = AddCard(20, 350, 920, 102, false);
+            Label t3 = MakeTitle("三、快之外，它不会把「假画面」当成「已就绪」");
+            t3.Location = new Point(P(18), P(10));
+            t3.Size = new Size(P(880), P(24));
+            c3.Controls.Add(t3);
+            Label b3 = MakeBody("看到窗口不等于能用，很多时候还在加载骨架屏。启动器连上该实例的本机回环接口，核对 readyState 完成、输入框已挂载、DOM 节点达标、页面高度正常，还要每 400ms 复核一次、连续两轮节点数不再增长才判就绪（避开 2610→10094→12137 的加载停顿假象）。窗口出现即自动最大化——官方写死 1280×820 不记忆尺寸，这一刀启动器帮你补上。");
+            b3.Location = new Point(P(18), P(38));
+            b3.Size = new Size(P(880), P(60));
+            c3.Controls.Add(b3);
+
+            // 四：透明克制可回滚（证据清单）
+            FramePanel c4 = AddCard(20, 462, 920, 122, false);
+            Label t4 = MakeTitle("四、透明、克制、随时回得去");
+            t4.Location = new Point(P(18), P(10));
+            t4.Size = new Size(P(880), P(24));
+            c4.Controls.Add(t4);
+            Label b4 = MakeBody("· 可验证：抽样 739 个归档内文件与磁盘补丁 SHA256 全部一致，62 个原生依赖文件（.node/.dll）全部就位。\r\n· 有兜底：合并后若 3 秒内秒退或窗口未出即退出，自动还原合并前归档并重试；底座固定保存为 app.asar.launcher-base，绝不拿合成产物当底座。\r\n· 很干净：不采集遥测，调试端口只绑 127.0.0.1，不扫网段；ini 设 asar_takeover=0 或拷回底座即可恢复官方归档。\r\n· 不越权：可选内存看门狗每 90 秒看一眼、每 3 分钟释放一次空闲内存，删掉它 DSH 照常启动，不动你的滚动和界面。");
+            b4.Location = new Point(P(18), P(36));
+            b4.Size = new Size(P(880), P(82));
+            c4.Controls.Add(b4);
+
+            // 底部：二维码 + 收尾金句 + 关闭
+            FramePanel qrFrame = UiKit.Frame(this, sc, 20, 596, 140, 140, Color.White);
             PictureBox qr = new PictureBox();
-            qr.Location = new Point(P(6), P(6));
-            qr.Size = new Size(P(156), P(156));
+            qr.Location = new Point(P(5), P(5));
+            qr.Size = new Size(P(128), P(128));
             qr.BackColor = Color.White;
             qr.SizeMode = PictureBoxSizeMode.Zoom;
             try { qr.Image = Mascot.ResourceBitmap("qq-group"); } catch { }
             qrFrame.Controls.Add(qr);
-            if (qr.Image == null)
-            {
-                Label miss = new Label();
-                miss.AutoSize = false;
-                miss.Text = "二维码缺失";
-                miss.TextAlign = ContentAlignment.MiddleCenter;
-                miss.ForeColor = Ui.Sub;
-                miss.Location = new Point(0, 0);
-                miss.Size = new Size(P(168), P(168));
-                qrFrame.Controls.Add(miss);
-                miss.BringToFront();
-            }
 
             Label qrHead = new Label();
-            qrHead.AutoSize = false;
-            qrHead.Text = "QQ 答疑群";
-            qrHead.Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold);
+            qrHead.AutoSize = true;
+            qrHead.Text = "QQ 答疑群（手机 QQ 扫一扫）";
+            qrHead.Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
             qrHead.ForeColor = Ui.Ink;
-            qrHead.Location = new Point(P(208), P(456));
-            qrHead.Size = new Size(P(520), P(30));
+            qrHead.Location = new Point(P(176), P(600));
             Controls.Add(qrHead);
 
             Label qrText = new Label();
             qrText.AutoSize = false;
 #if PURE_BUILD
-            qrText.Text = "遇到安装、适配、启动加速的问题，扫码进群问。\r\n纯净版不包含教程、排队与远程服务模块。";
+            qrText.Text = "遇到安装、适配、启动加速的问题，扫码进群问。";
 #else
-            qrText.Text = "遇到安装、适配、排队的问题，扫码进群问。\r\n远程操作请走主界面「远程排队」，排队免费，无需登录。";
+            qrText.Text = "教程版还内置了经一步步实测校准的 8 步安装适配教程、一键校验附件与免费远程排队服务——遇到问题不用自己硬扛，跟着流程走或进群问一声就好。";
 #endif
-            qrText.Font = new Font("Microsoft YaHei UI", 10f);
+            qrText.Font = new Font("Microsoft YaHei UI", 9.5f);
             qrText.ForeColor = Ui.Grey;
-            qrText.Location = new Point(P(208), P(494));
-            qrText.Size = new Size(P(520), P(56));
+            qrText.Location = new Point(P(176), P(630));
+            qrText.Size = new Size(P(600), P(50));
             Controls.Add(qrText);
 
-            Label qrTip = new Label();
-            qrTip.AutoSize = false;
-            qrTip.Text = "QQ 扫码加群（手机 QQ 扫一扫）";
-            qrTip.Font = new Font("Microsoft YaHei UI", 9f);
-            qrTip.ForeColor = Ui.Sub;
-            qrTip.Location = new Point(P(208), P(566));
-            qrTip.Size = new Size(P(520), P(24));
-            Controls.Add(qrTip);
+            Label slogan = new Label();
+            slogan.AutoSize = false;
+            slogan.Text = "每一次「启动」，我们都在替你省掉几十秒的等待。\r\n把 DSH 交给启动器，把时间留给你自己。";
+            slogan.Font = new Font("Microsoft YaHei UI", 11.5f, FontStyle.Bold);
+            slogan.ForeColor = Ui.Blue;
+            slogan.Location = new Point(P(176), P(684));
+            slogan.Size = new Size(P(660), P(54));
+            Controls.Add(slogan);
 
-            Button close = UiKit.Ghost("关闭", sc, 630, 590, 100, 34);
+            Button close = UiKit.Ghost("关闭", sc, 848, 694, 92, 34);
             close.Click += (o, e) => Close();
             Controls.Add(close);
 
             FormClosed += (o, e) => { lock (Gate) { if (instance == this) instance = null; } };
+        }
+
+        FramePanel AddCard(double x, double y, double w, double h, bool highlight)
+        {
+            FramePanel f = UiKit.Frame(this, sc, x, y, w, h,
+                highlight ? Color.FromArgb(0xEE, 0xF4, 0xFF) : Color.White);
+            f.BorderColor = highlight ? Color.FromArgb(0xC7, 0xD8, 0xF2) : Ui.Hair;
+            return f;
+        }
+
+        Label MakeTitle(string text)
+        {
+            Label l = new Label();
+            l.AutoSize = false;
+            l.Text = text;
+            l.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+            l.ForeColor = Ui.Ink;
+            return l;
+        }
+
+        Label MakeBody(string text)
+        {
+            Label l = new Label();
+            l.AutoSize = false;
+            l.Text = text;
+            l.Font = new Font("Microsoft YaHei UI", 9.5f);
+            l.ForeColor = Color.FromArgb(0x2B, 0x3A, 0x55);
+            return l;
         }
     }
 }

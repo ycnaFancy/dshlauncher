@@ -273,20 +273,21 @@ namespace DshLauncher
         static TutorialForm instance;
         static readonly object Gate = new object();
 
-        // 单例、非模态：主窗为 owner；已打开则重新激活，不重复建窗、不置顶。
         public static void ShowSingleton(IWin32Window owner)
         {
+            TutorialForm inst;
             lock (Gate)
             {
                 if (instance != null && !instance.IsDisposed)
                 {
-                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
-                    instance.Activate();
+                    inst = instance;
+                    PeerWindows.ActivatePeer(inst);
                     return;
                 }
                 instance = new TutorialForm();
+                inst = instance;
             }
-            instance.Show(owner);
+            PeerWindows.ShowPeer(inst, true);
         }
         readonly List<Panel> navItems = new List<Panel>();
 
@@ -301,7 +302,8 @@ namespace DshLauncher
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
@@ -1233,7 +1235,7 @@ namespace DshLauncher
         static StarThanksForm instance;
         static readonly object Gate = new object();
 
-        // 非模态、单例、不置顶；owner 为教程窗，教程窗关闭时一起收起。
+        // 非模态、单例、平级独立窗口（v5.9.37 起不挂在任何窗口上）。
         public static void ShowOnce(IWin32Window owner, string login)
         {
             lock (Gate)
@@ -1244,8 +1246,7 @@ namespace DshLauncher
                 }
                 instance = new StarThanksForm(login);
             }
-            if (owner != null) instance.Show(owner);
-            else instance.Show();
+            PeerWindows.ShowPeer(instance, true);
         }
 
         public StarThanksForm(string login)
@@ -1259,7 +1260,7 @@ namespace DshLauncher
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);

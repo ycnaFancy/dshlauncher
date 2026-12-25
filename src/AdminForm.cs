@@ -92,18 +92,19 @@ namespace DshLauncher
 
         public static void ShowSingleton(IWin32Window owner)
         {
+            AdminForm inst;
             lock (Gate)
             {
                 if (instance != null && !instance.IsDisposed)
                 {
-                    if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
-                    instance.Activate();
+                    inst = instance;
+                    PeerWindows.ActivatePeer(inst);
                     return;
                 }
                 instance = new AdminForm();
+                inst = instance;
             }
-            if (owner != null) instance.Show(owner);
-            else instance.Show();
+            PeerWindows.ShowPeer(inst, true);
         }
 
         public AdminForm()
@@ -114,7 +115,8 @@ namespace DshLauncher
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
             ClientSize = new Size(P(740), P(870));
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
