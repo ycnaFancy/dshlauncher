@@ -95,7 +95,7 @@ namespace DshLauncher
             whyText.Size = new Size(P(684), P(266));
             whyText.Font = new Font("Microsoft YaHei UI", 10.5f);
             whyText.ForeColor = Color.FromArgb(0x2B, 0x3A, 0x55);
-            whyText.Text = "你的 DSH 启动慢，很多时候不是它变重了，而是杀毒软件在逐文件扫描它。全新副本首次启动，Defender 实时保护下实测 63–165 秒；只排除目录仍慢，改为进程排除后降到约 12 秒。启动器先识别当前生效的杀毒：Defender 开着就登记进程排除并回读确认，之后自动跳过；Defender 已关就跳过，不弹 UAC；火绒、360 等第三方不改它的设置，只提示你把两个程序加入信任区。它不宣称包治所有慢，只把能安全处理的那一段处理好。";
+            whyText.Text = "你的 DSH 启动慢，很多时候不是它变重了，而是杀毒软件在逐文件扫描。补丁模式若让 DSH 读解包目录，2 万多个小文件会被逐个扫描，冷启动实测 50–90 秒。启动器会把补丁增量合并回单个 app.asar，让 Electron 只顺序读一个文件：实测在 Defender 实时防护开启、不加任何白名单时，冷启动只要约 10 秒。同时 Defender 开着会自动登记进程排除双保险；火绒、360 等第三方不改它的设置，合并归档后通常也不再需要手动加白名单。";
             whyFrame.Controls.Add(whyText);
 
             Panel rule2 = new Panel();

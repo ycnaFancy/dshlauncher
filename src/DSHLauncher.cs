@@ -18,14 +18,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.34.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.34.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.35.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.35.0")]
 
 namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.34";
+        public const string Ver = "v5.9.35";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1930,10 +1930,10 @@ namespace DshLauncher
                 }
                 catch { }
 
-                // 3b：Electron 优先加载 resources\app.asar，其次才是 resources\app 解包目录。
-                // 想把解包目录里的代码用上，就得在拉起之前把归档改名让路。
-                // 这一步失败、或者判断出解包目录不完整，都只是"不接管"，照旧从归档启动。
-                Log.W("第 3b 步：检查 app.asar 归档接管", Log.KindDim);
+                // 3b：把 resources\app\ 里的补丁增量合并回单个 app.asar，让 Electron 只顺序读一个归档文件，
+                // 避免解包模式下 2 万多个小文件被各杀毒软件逐个实时扫描导致冷启动几十秒。
+                // 合成失败或 asar_takeover=0 都只是"跳过合并"，照旧用现有 app.asar 启动。
+                Log.W("第 3b 步：合并补丁到 app.asar（单归档快速加载）", Log.KindDim);
                 string movedArchive = null;
                 if (retryNoTakeover)
                 {

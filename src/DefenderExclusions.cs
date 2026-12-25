@@ -177,7 +177,7 @@ namespace DshLauncher
             {
                 sb.Append("未能确认当前由哪款杀毒软件负责实时防护，因此启动器没有自动添加任何排除项。").Append(nl).Append(nl);
             }
-            sb.Append("如果 DSH 启动仍然慢，请在正在使用的安全软件里手动把下面两个程序加入信任区或白名单：").Append(nl).Append(nl);
+            sb.Append("启动器已自动把补丁合并成单个 app.asar 加载，多数情况下不加白名单也能快速启动。如果 DSH 启动仍然慢，请在正在使用的安全软件里手动把下面两个程序加入信任区或白名单：").Append(nl).Append(nl);
             sb.Append("  ").Append(dsh).Append(nl);
             sb.Append("  ").Append(self).Append(nl).Append(nl);
             sb.Append("只需要放行这两个程序，不必关闭实时防护。放行后回到启动器，点「重启」或「启动」即可。");
