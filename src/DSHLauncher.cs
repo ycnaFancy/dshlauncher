@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.36.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.36.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.37.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.37.0")]
 
 #if PURE_BUILD
 namespace DshLauncher
@@ -47,7 +47,7 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.36";
+        public const string Ver = "v5.9.37";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1309,6 +1309,8 @@ namespace DshLauncher
             tick.Interval = 1500;
             tick.Tick += (o, e) => { RefreshProcs(); if (busy && startedAt > DateTime.MinValue) UpdateElapsed(); };
             tick.Start();
+
+            PeerWindows.AttachMain(this);
 
             FormClosing += (o, e) =>
             {

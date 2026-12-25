@@ -39,13 +39,14 @@ namespace DshLauncher
             try
             {
                 if (!ShouldShow()) return;
+                TaskbarPinForm inst;
                 lock (Gate)
                 {
-                    if (instance != null && !instance.IsDisposed) { instance.Activate(); return; }
+                    if (instance != null && !instance.IsDisposed) { inst = instance; PeerWindows.ActivatePeer(inst); return; }
                     instance = new TaskbarPinForm();
+                    inst = instance;
                 }
-                if (owner != null) instance.Show(owner);
-                else instance.Show();
+                PeerWindows.ShowPeer(inst, true);
             }
             catch { }
         }
@@ -150,7 +151,7 @@ namespace DshLauncher
             Text = "固定启动器到任务栏";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;

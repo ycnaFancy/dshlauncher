@@ -56,21 +56,22 @@ namespace DshLauncher
         {
             try
             {
+                WelcomeForm inst;
                 lock (Gate)
                 {
                     if (instance != null && !instance.IsDisposed)
                     {
                         if (!force && !ShouldShow()) return;
-                        if (instance.WindowState == FormWindowState.Minimized) instance.WindowState = FormWindowState.Normal;
-                        instance.Activate();
+                        inst = instance;
+                        PeerWindows.ActivatePeer(inst);
                         return;
                     }
                     if (!force && !ShouldShow()) return;
                     Ini.Set(KeyLastVersion, Cfg.Ver);
                     instance = new WelcomeForm();
+                    inst = instance;
                 }
-                if (owner != null) instance.Show(owner);
-                else instance.Show();
+                PeerWindows.ShowPeer(inst, true);
             }
             catch { }
         }
@@ -84,7 +85,7 @@ namespace DshLauncher
             Text = "感谢使用 DSH 启动器";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
