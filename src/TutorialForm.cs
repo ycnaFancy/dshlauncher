@@ -298,7 +298,7 @@ namespace DshLauncher
 
             data = TutorialData.Load();
 
-            Text = "破甲教程 · dsh-purge 安装与适配";
+            Text = "修电脑教程 · dsh-purge 安装与适配";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -743,7 +743,7 @@ namespace DshLauncher
                 TutorialStep st = data.Steps[selected];
                 TutorialPack p = PayloadFor(st);
                 string label = p != null ? p.DownloadLabel : "下载附件";
-                MessageBox.Show(this, "请先在第 " + st.Order + " 步点击「" + label + "」，生成真实磁盘路径后再复制。", "破甲教程",
+                MessageBox.Show(this, "请先在第 " + st.Order + " 步点击「" + label + "」，生成真实磁盘路径后再复制。", "修电脑教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -759,7 +759,7 @@ namespace DshLauncher
             if (pay == null || string.IsNullOrEmpty(sp) || !File.Exists(sp))
             {
                 string dn = pay != null ? (string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName) : "附件";
-                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "修电脑教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -775,7 +775,7 @@ namespace DshLauncher
             if (pay == null || string.IsNullOrEmpty(sp) || !File.Exists(sp))
             {
                 string dn = pay != null ? (string.IsNullOrEmpty(pay.DisplayName) ? pay.PackFileName : pay.DisplayName) : "附件";
-                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "破甲教程",
+                MessageBox.Show(this, "还没有下载「" + dn + "」，请先点击「下载" + dn + "」。", "修电脑教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -821,7 +821,7 @@ namespace DshLauncher
             if (exporting) return;
             if (pay == null)
             {
-                MessageBox.Show(this, "当前步骤没有配置附件（steps.json 的 payloadId 未匹配到 payloads）。", "破甲教程",
+                MessageBox.Show(this, "当前步骤没有配置附件（steps.json 的 payloadId 未匹配到 payloads）。", "修电脑教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -829,7 +829,7 @@ namespace DshLauncher
             string want = (pay.PackSha256 ?? "").ToUpperInvariant();
             if (pay.DownloadUrls.Count == 0)
             {
-                MessageBox.Show(this, "教程数据里没有配置「" + dn + "」的下载地址（downloadUrls 为空）。", "破甲教程",
+                MessageBox.Show(this, "教程数据里没有配置「" + dn + "」的下载地址（downloadUrls 为空）。", "修电脑教程",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
