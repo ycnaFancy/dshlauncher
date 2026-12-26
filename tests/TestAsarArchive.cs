@@ -233,7 +233,7 @@ internal static class TestAsarArchive
             string realRes = @"D:\Agent\DeepSeek Harness\resources";
             if (args.Length > 0 && args[0] == "--full" && Directory.Exists(realRes))
             {
-                string sandbox = Path.Combine(@"D:\00_自研开发\破甲插件教程\.tmp", "csharp-asar-test");
+                string sandbox = Path.Combine(Path.GetTempPath(), "dshlauncher-asar-test");
                 if (Directory.Exists(sandbox)) Directory.Delete(sandbox, true);
                 Directory.CreateDirectory(sandbox);
                 string dstRes = Path.Combine(sandbox, "resources");
