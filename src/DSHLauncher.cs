@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.39.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.39.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.42.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.42.0")]
 
 
 
@@ -35,12 +35,16 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.39";
+        public const string Ver = "v5.9.42";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
         public const int StableGapMs = 400;
         public const int RenderWaitSec = 90;
+        // v5.9.42：默认保持窗口可见（和旧版一样快出现，不产生隐藏前的小窗闪烁）。
+        // 可显式设置 reveal_when_stable=1 改用 v5.9.41 的隐藏等待外观稳定模式。
+        // 超过这个上限则无条件显示窗口，保证主题插件卡住、首次欢迎页、CDP 探测失败时都不会留下隐藏窗口。
+        public const int RevealFallbackMs = 12000;
         public static string ExeDir;
         public static string ProfileDir;
         public static string LogFile;
@@ -138,7 +142,9 @@ namespace DshLauncher
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        public const int SW_HIDE = 0;
         public const int SW_MAXIMIZE = 3;
+        public const int SW_SHOW = 5;
         public const int SW_RESTORE = 9;
     }
 
@@ -187,17 +193,40 @@ namespace DshLauncher
         public int Nodes;
         public int Editable;
         public int TextAreas;
+        public int UsableInputs;
         public int Height;
+        public int BootPresent;
+        public int ShellPresent;
+        public int SessionRows;
+        public int SelectedSessionRows;
+        public int PluginEls;
+        public string ReadyState = "";
+        public long TimeOriginMs;
+        public long PageNowMs;
+        public long FirstPaintMs = -1;
+        public long FcpMs = -1;
+        public long ResponseEndMs = -1;
+        public long DclMs = -1;
+        public long LoadMs = -1;
+        public int FontsReady;
+        public int PluginsSettled;
+        public string VisualSig = "";
         public string Title = "";
         public string Error = "";
-        // 节点数只用来挡「空白页」，不再当就绪判据。
+        // 节点数只用来挡「空白页」，不再单独当就绪判据。
         // v3.9：原先写死 5000（本机实测 12137、骨架屏峰值 2208），在一台 752 高的
         // 小屏机器上真实界面只有 2134 节点，于是永远够不到阈值、被误报「渲染超时」。
-        // 真正能分辨「骨架屏」与「真界面」的是输入框挂载，再加上连续两帧节点数不再增长。
+        // v5.9.40：拆成「首屏已绘制 → 可见输入框可用 → 节点稳定」三段计时。
         public const int MinNodes = 200;
+        // 首屏/应用壳已绘制：只要求有基本 DOM 与可见高度，不要求输入框已经挂载。
         public bool Painted
         {
-            get { return Ok && (Editable >= 1 || TextAreas >= 1) && Nodes >= MinNodes && Height >= 200; }
+            get { return Ok && Nodes >= MinNodes && Height >= 200; }
+        }
+        // 真正的「可输入」：可见、可交互的 textbox/contenteditable/textarea，而不是隐藏的搜索框或后台编辑器。
+        public bool InputReady
+        {
+            get { return Painted && UsableInputs >= 1; }
         }
     }
 
@@ -333,10 +362,38 @@ namespace DshLauncher
             string wsUrl = FirstDshWs(port, out alive);
             if (wsUrl.Length == 0) { st.Error = alive ? "no dsh-app target" : "debug port refused"; return st; }
             string expr =
-                "(function(){var c=document.querySelectorAll('[contenteditable]').length;" +
+                "(function(){function vis(el){if(!el||el.disabled||el.readOnly)return false;" +
+                "var r=el.getBoundingClientRect();if(r.width<20||r.height<10)return false;" +
+                "var s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&s.visibility!=='collapse'&&s.opacity!=='0'&&s.pointerEvents!=='none';}" +
+                "var c=document.querySelectorAll('[contenteditable]').length;" +
                 "var t=document.querySelectorAll('textarea').length;" +
+                "var u=0,els=document.querySelectorAll('[contenteditable=\"true\"][role=\"textbox\"],textarea,[contenteditable=\"true\"][data-composer-input=\"true\"]');" +
+                "for(var i=0;i<els.length;i++){if(vis(els[i]))u++;}" +
                 "var h=document.body?Math.round(document.body.getBoundingClientRect().height):0;" +
-                "return [document.querySelectorAll('*').length,c,t,h,document.title].join(String.fromCharCode(1));})()";
+                "var boot=document.querySelector('[data-dsh-boot]')?1:0;" +
+                "var shell=document.querySelector('[data-plugin=\"@deepseek-ai/dsh-client-ui-layout\"][data-slot=\"root\"],[data-slot=\"root\"]')?1:0;" +
+                "var rows=document.querySelectorAll('[data-row-key^=\"session:\"]').length;" +
+                "var rowsSel=document.querySelectorAll('[data-row-key^=\"session:\"][aria-selected=\"true\"]').length;" +
+                "var pl=document.querySelectorAll('[data-plugin]').length;" +
+                "var pe=performance.getEntriesByType?performance.getEntriesByType('paint'):[],fp=-1,fcp=-1;" +
+                "for(var j=0;j<pe.length;j++){if(pe[j].name==='first-paint')fp=pe[j].startTime;if(pe[j].name==='first-contentful-paint')fcp=pe[j].startTime;}" +
+                "var nav=null;try{nav=performance.getEntriesByType('navigation')[0];}catch(e){}" +
+                "function rd(v){return (v==null||isNaN(v))?-1:Math.round(v);}" +
+                "var out=[document.querySelectorAll('*').length,c,t,h,document.title,u,boot,shell,rows,rowsSel,pl,document.readyState||''," +
+                "Math.round(performance.timeOrigin||0),Math.round(performance.now()),rd(fp),rd(fcp),nav?rd(nav.responseEnd):-1," +
+                "nav?rd(nav.domContentLoadedEventEnd):-1,nav?rd(nav.loadEventEnd):-1];" +
+                // v5.9.41：视觉稳定判据。插件是否全部 active（启用了 fastboot 时看它自己的完成标志），
+                // 字体是否就绪，以及一份不含文本内容的“外观签名”（样式表/规则数 + 根/壳/body 的实际计算样式 + 主题属性）。
+                "var fbDone=globalThis.__DSH_FASTBOOT_DONE__===true,tr=globalThis.__DSH_STARTUP_TRACE__,ps=fbDone?1:0;" +
+                "if(!ps&&tr&&tr.plugins){var pks=Object.keys(tr.plugins),pa=0;for(var pi=0;pi<pks.length;pi++){var pr=tr.plugins[pks[pi]];if(pr&&typeof pr.active==='number')pa++;}if(pks.length>0&&pa===pks.length)ps=1;}" +
+                "var fr=(document.fonts&&document.fonts.status==='loaded')?1:0;" +
+                "var sc=document.styleSheets?document.styleSheets.length:0,rc=0;for(var si=0;si<sc;si++){try{rc+=document.styleSheets[si].cssRules.length;}catch(_e){rc+=1;}}" +
+                "var de=document.documentElement,be=document.body,ds=de?getComputedStyle(de):null,bs=be?getComputedStyle(be):null;" +
+                "var sr=document.querySelector('[data-plugin=\"@deepseek-ai/dsh-client-ui-layout\"][data-slot=\"root\"],[data-slot=\"root\"]'),ss=sr?getComputedStyle(sr):null;" +
+                "var sig=[de?de.className:'',de?de.getAttribute('data-theme')||'':'',be?be.className:'',sc,rc," +
+                "bs?bs.backgroundColor+'/'+bs.color+'/'+bs.fontFamily+'/'+bs.backgroundImage:'',ds?ds.backgroundColor+'/'+ds.color+'/'+ds.fontFamily:''," +
+                "ss?ss.backgroundColor+'/'+ss.color+'/'+ss.fontFamily+'/'+ss.backgroundImage:'',ss?ss.getPropertyValue('--dsh-font-sans')||'':''].join('~');" +
+                "return out.concat([fr,ps,sig]).join(String.fromCharCode(1));})()";
             string payload = "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":" + JQ(expr) + ",\"returnByValue\":true}}";
             try
             {
@@ -367,17 +424,79 @@ namespace DshLauncher
                     string[] parts = val.Split('\u0001');
                     if (parts.Length < 5) { st.Error = "unexpected body(" + parts.Length + ") len=" + val.Length; return st; }
                     int v;
+                    long lv;
                     if (int.TryParse(parts[0], out v)) st.Nodes = v;
                     if (int.TryParse(parts[1], out v)) st.Editable = v;
                     if (int.TryParse(parts[2], out v)) st.TextAreas = v;
                     if (int.TryParse(parts[3], out v)) st.Height = v;
                     st.Title = parts[4];
+                    if (parts.Length > 18)
+                    {
+                        if (int.TryParse(parts[5], out v)) st.UsableInputs = v;
+                        if (int.TryParse(parts[6], out v)) st.BootPresent = v;
+                        if (int.TryParse(parts[7], out v)) st.ShellPresent = v;
+                        if (int.TryParse(parts[8], out v)) st.SessionRows = v;
+                        if (int.TryParse(parts[9], out v)) st.SelectedSessionRows = v;
+                        if (int.TryParse(parts[10], out v)) st.PluginEls = v;
+                        st.ReadyState = parts[11];
+                        if (long.TryParse(parts[12], out lv)) st.TimeOriginMs = lv;
+                        if (long.TryParse(parts[13], out lv)) st.PageNowMs = lv;
+                        if (long.TryParse(parts[14], out lv)) st.FirstPaintMs = lv;
+                        if (long.TryParse(parts[15], out lv)) st.FcpMs = lv;
+                        if (long.TryParse(parts[16], out lv)) st.ResponseEndMs = lv;
+                        if (long.TryParse(parts[17], out lv)) st.DclMs = lv;
+                        if (long.TryParse(parts[18], out lv)) st.LoadMs = lv;
+                        if (parts.Length > 19) { if (int.TryParse(parts[19], out v)) st.FontsReady = v; }
+                        if (parts.Length > 20) { if (int.TryParse(parts[20], out v)) st.PluginsSettled = v; }
+                        if (parts.Length > 21) st.VisualSig = parts[21];
+                    }
                     st.Ok = true;
                     try { sock.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).Wait(800); } catch { }
                 }
             }
             catch (Exception ex) { st.Error = ex.GetType().Name + ": " + ex.Message; }
             return st;
+        }
+
+        // 通用只读求值：用于取回 renderer 启动埋点（不改变页面状态）。
+        public static string Eval(int port, string expr, out string err)
+        {
+            err = "";
+            bool alive;
+            string wsUrl = FirstDshWs(port, out alive);
+            if (wsUrl.Length == 0) { err = alive ? "no dsh-app target" : "debug port refused"; return ""; }
+            string payload = "{\"id\":2,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":" + JQ(expr) + ",\"returnByValue\":true}}";
+            try
+            {
+                using (var sock = new ClientWebSocket())
+                {
+                    sock.Options.Proxy = null;
+                    var cts = new CancellationTokenSource(9000);
+                    var ct = cts.Token;
+                    if (!sock.ConnectAsync(new Uri(wsUrl), ct).Wait(5000)) { err = "connect timeout"; return ""; }
+                    var buf = Encoding.UTF8.GetBytes(payload);
+                    if (!sock.SendAsync(new ArraySegment<byte>(buf), WebSocketMessageType.Text, true, ct).Wait(4000))
+                    { err = "send timeout"; return ""; }
+                    var recv = new byte[65536];
+                    var sb = new StringBuilder();
+                    while (true)
+                    {
+                        var t = sock.ReceiveAsync(new ArraySegment<byte>(recv), ct);
+                        if (!t.Wait(7000)) { err = "recv timeout"; return ""; }
+                        sb.Append(Encoding.UTF8.GetString(recv, 0, t.Result.Count));
+                        if (t.Result.EndOfMessage) break;
+                        if (sb.Length > 1048576) { err = "response too large"; return ""; }
+                    }
+                    string text = sb.ToString();
+                    int vo = text.IndexOf("\"value\":\"", StringComparison.Ordinal);
+                    if (vo < 0) { err = "no value"; return ""; }
+                    int endPos;
+                    string val = Unescape(text, vo + 9, out endPos);
+                    try { sock.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).Wait(800); } catch { }
+                    return val;
+                }
+            }
+            catch (Exception ex) { err = ex.GetType().Name + ": " + ex.Message; return ""; }
         }
     }
 
@@ -920,6 +1039,7 @@ namespace DshLauncher
         const int MascotDefY = 274;
         readonly System.Windows.Forms.Timer tick;
         volatile bool busy;
+        static int launchGen;
         DateTime startedAt = DateTime.MinValue;
         Process spawnedHost;
         Process guardProc;
@@ -1818,8 +1938,12 @@ namespace DshLauncher
 
         void DoLaunch()
         {
+            IntPtr windowHandle = IntPtr.Zero;
+            bool windowHidden = false, windowRevealed = false;
+            bool revealStable = Ini.Get("reveal_when_stable", "0").Trim() == "1";
             try
             {
+                int myGen = Interlocked.Increment(ref launchGen);
                 Cfg.CdpPort = 9439;   // 每轮从默认端口重新判定，不吃上一轮的改动
 
                 Log.W("第 1 步：定位 DeepSeek Harness.exe", Log.KindDim);
@@ -1906,6 +2030,7 @@ namespace DshLauncher
                 Log.W("第 4 步：拉起 DSH 并等待主窗口（每 100ms 检测一次）", Log.KindDim);
                 var psi = new ProcessStartInfo(exe);
                 psi.Arguments = "--user-data-dir=\"" + profile + "\" --remote-debugging-port=" + Cfg.CdpPort + " --no-proxy-server";
+                if (revealStable) psi.Arguments += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
                 psi.UseShellExecute = false;
                 psi.WorkingDirectory = Cfg.ExeDir;
                 try { psi.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE"); } catch { }
@@ -1930,7 +2055,22 @@ namespace DshLauncher
                 double sinceLaunch = 0;
                 double launchMs = 0;
                 var swLaunch = Stopwatch.StartNew();
+                long spawnEpochMs = CfgEpochMs();
+                int tracePort = Cfg.CdpPort;
+                var marks = new Dictionary<string, double>();
+                marks["spawned"] = swLaunch.Elapsed.TotalMilliseconds;
                 Log.W("已拉起，pid=" + child.Id + "（" + swLaunch.ElapsedMilliseconds + "ms 返回）", Log.KindGood);
+                Action<string> RevealWindow = delegate(string reason)
+                {
+                    if (windowRevealed || windowHandle == IntPtr.Zero) return;
+                    windowRevealed = true;
+                    if (windowHidden) Native.ShowWindowAsync(windowHandle, Native.SW_SHOW);
+                    bool wasZoomed = Native.IsZoomed(windowHandle);
+                    Native.ShowWindowAsync(windowHandle, Native.SW_MAXIMIZE);
+                    try { Native.SetForegroundWindow(windowHandle); } catch { }
+                    marks["window_revealed"] = swLaunch.Elapsed.TotalMilliseconds;
+                    Log.W((reason.Length > 0 ? reason : "DSH 主窗口已显示") + "：拉起后 " + (swLaunch.Elapsed.TotalMilliseconds / 1000.0).ToString("0.00") + "s" + (wasZoomed ? "（已是最大化）" : "，已最大化"), Log.KindGood);
+                };
 
                 // 统一轮询：100ms 一轮同时盯「是否退出」与「主窗口是否出现」。
                 // 不再死睡 3 秒，窗口一画出来立刻进 CDP 就绪判定。
@@ -1979,104 +2119,222 @@ namespace DshLauncher
                 }
                 else
                 {
-                    Log.W("主窗口已出现，拉起后耗时 " + sinceLaunch.ToString("0.0") + "s", Log.KindGood);
-                    IntPtr h = host.MainWindowHandle;
-                    bool zoomed = Native.IsZoomed(h);
-                    Native.ShowWindowAsync(h, Native.SW_MAXIMIZE);
-                    Log.W(zoomed ? "窗口已是最大化，跳过" : "DSH 主窗口已最大化", Log.KindGood);
+                    marks["main_window_handle"] = swLaunch.Elapsed.TotalMilliseconds;
+                    windowHandle = host.MainWindowHandle;
+                    if (revealStable && windowHandle != IntPtr.Zero)
+                    {
+                        Native.ShowWindowAsync(windowHandle, Native.SW_HIDE);
+                        windowHidden = true;
+                        marks["window_hidden"] = swLaunch.Elapsed.TotalMilliseconds;
+                        Log.W("主窗口已出现，拉起后耗时 " + sinceLaunch.ToString("0.0") + "s；先隐藏，等界面外观稳定后显示", Log.KindGood);
+                    }
+                    else
+                    {
+                        bool zoomed = Native.IsZoomed(windowHandle);
+                        Native.ShowWindowAsync(windowHandle, Native.SW_MAXIMIZE);
+                        marks["window_revealed"] = swLaunch.Elapsed.TotalMilliseconds;
+                        Log.W("主窗口已出现，拉起后耗时 " + sinceLaunch.ToString("0.0") + "s；" + (zoomed ? "窗口已是最大化，跳过" : "已最大化"), Log.KindGood);
+                    }
                 }
 
-                Log.W("第 5 步：等待界面画完并就绪（CDP 真实判据）", Log.KindDim);
-                int renderMs = 0;
+                Log.W(revealStable ? "第 5 步：等待界面可用且外观稳定后再显示（CDP 真实判据，超时自动显示）" : "第 5 步：等待界面可用并记录各阶段（CDP 真实判据）", Log.KindDim);
+                double renderBudgetMs = Cfg.RenderWaitSec * 1000.0;
+                var swRender = Stopwatch.StartNew();
                 int refused = 0;
+                int errLogs = 0;
                 bool portFixed = false;
-                CdpState okState = null;
-                while (renderMs < Cfg.RenderWaitSec * 1000)
+                const int TraceGapMs = 150;
+                bool firstOk = false, visibleLogged = false, inputLogged = false;
+                bool shellLogged = false, bootSeen = false, bootGoneLogged = false;
+                bool rowsLogged = false, selRowLogged = false, stable = false, doneOnInput = false;
+                int calm = 0;
+                CdpState prev = null;
+                CdpState inputState = null;
+                double lastNLogMs = -10000;
+                double quietSinceMs = -1;
+                while (swRender.Elapsed.TotalMilliseconds < renderBudgetMs)
                 {
-                    CdpState st = Cdp.Probe(Cfg.CdpPort);
+                    if (myGen != Thread.VolatileRead(ref launchGen)) return;
+                    CdpState st = Cdp.Probe(tracePort);
+                    double tms = swLaunch.Elapsed.TotalMilliseconds;
+                    // 兜底：首次欢迎页/登录页等没有主界面输入框，或者页面本身卡住时，隐藏最多 12 秒。
+                    if (windowHidden && !windowRevealed && marks.ContainsKey("main_window_handle") &&
+                        tms - marks["main_window_handle"] >= Cfg.RevealFallbackMs)
+                    {
+                        marks["reveal_fallback"] = tms;
+                        Log.W("等待外观稳定超过 " + Cfg.RevealFallbackMs + "ms，先显示窗口（不阻塞启动，界面可能仍在加载）", Log.KindDim);
+                        RevealWindow("DSH 主窗口已显示（稳定性等待超时）");
+                    }
 
                     if (!st.Ok && st.Error == "debug port refused")
                     {
                         refused++;
+                        if (errLogs < 3)
+                        {
+                            errLogs++;
+                            Log.W("等待 CDP：debug port refused（第 " + refused + " 次）", Log.KindDim);
+                        }
                         if (!portFixed && refused >= 3)
                         {
                             portFixed = true;
                             int real = Ports.ReadActivePort(profile);
-                            if (real > 0 && real != Cfg.CdpPort)
+                            if (real > 0 && real != tracePort)
                             {
                                 Log.W("CDP 拒绝连接，DevToolsActivePort 显示实际端口 " + real + "，切换过去", Log.KindBad);
                                 Cfg.CdpPort = real;
+                                tracePort = real;
                                 RestartGuard();
                                 refused = 0;
                                 continue;
                             }
-                            Log.W("CDP 拒绝连接：DSH 进程在，但调试端口 " + Cfg.CdpPort + " 没在服务", Log.KindBad);
+                            Log.W("CDP 拒绝连接：DSH 进程在，但调试端口 " + tracePort + " 没在服务", Log.KindBad);
                             Log.W("  这不是界面没画完，是调试端口没起来；界面通常早已可见", Log.KindBad);
                         }
                     }
-                    if (st.Painted)
+                    else if (!st.Ok)
                     {
-                        CdpState prev = st;
-                        CdpState cur = st;
-                        bool stable = false;
-                        int calm = 0;
-                        for (int k = 0; k < 20 && renderMs < Cfg.RenderWaitSec * 1000; k++)
+                        if (errLogs < 3)
                         {
-                            Thread.Sleep(Cfg.StableGapMs);
-                            renderMs += Cfg.StableGapMs;
-                            cur = Cdp.Probe(Cfg.CdpPort);
-                            if (!cur.Painted)
+                            errLogs++;
+                            Log.W("等待界面：CDP 未就绪 [" + st.Error + "]", Log.KindDim);
+                        }
+                    }
+                    else
+                    {
+                        if (!firstOk)
+                        {
+                            firstOk = true;
+                            marks["cdp_first_ok"] = tms;
+                            if (st.BootPresent > 0) bootSeen = true;
+                            Log.W("CDP 首次连通：拉起后 " + (tms / 1000.0).ToString("0.00") + "s，节点=" + st.Nodes +
+                                  " 可用输入框=" + st.UsableInputs + " 启动骨架=" + (st.BootPresent > 0 ? "在" : "已移除"), Log.KindDim);
+                        }
+                        if (st.Painted && !visibleLogged)
+                        {
+                            visibleLogged = true;
+                            marks["first_painted_poll"] = tms;
+                            Log.W("首屏已绘制：拉起后 " + (tms / 1000.0).ToString("0.00") + "s，节点=" + st.Nodes +
+                                  " 可用输入框=" + st.UsableInputs + " 高度=" + st.Height, Log.KindDim);
+                        }
+                        if (st.BootPresent > 0) bootSeen = true;
+                        else if (bootSeen && !bootGoneLogged)
+                        {
+                            bootGoneLogged = true;
+                            marks["boot_overlay_removed"] = tms;
+                        }
+                        if (st.ShellPresent > 0 && !shellLogged)
+                        {
+                            shellLogged = true;
+                            marks["shell_mounted"] = tms;
+                            Log.W("应用外壳已挂载：拉起后 " + (tms / 1000.0).ToString("0.00") + "s，节点=" + st.Nodes, Log.KindDim);
+                        }
+                        if (st.SessionRows > 0 && !rowsLogged)
+                        {
+                            rowsLogged = true;
+                            marks["session_rows_visible"] = tms;
+                            Log.W("会话列表已出现：拉起后 " + (tms / 1000.0).ToString("0.00") + "s，行=" + st.SessionRows, Log.KindDim);
+                        }
+                        if (st.SelectedSessionRows > 0 && !selRowLogged)
+                        {
+                            selRowLogged = true;
+                            marks["selected_session_visible"] = tms;
+                            Log.W("当前会话已恢复选中：拉起后 " + (tms / 1000.0).ToString("0.00") + "s", Log.KindDim);
+                        }
+                        if (st.InputReady && !inputLogged)
+                        {
+                            inputLogged = true;
+                            inputState = st;
+                            marks["input_ready"] = tms;
+                            if (marks.ContainsKey("first_painted_poll") == false) marks["first_painted_poll"] = tms;
+                            if (!marks.ContainsKey("cdp_first_ok")) marks["cdp_first_ok"] = tms;
+                            Log.W("DSH 界面可用：拉起后 " + (tms / 1000.0).ToString("0.00") + "s，" +
+                                  "DOM 节点=" + st.Nodes + " 可用输入框=" + st.UsableInputs +
+                                  " 可见高度=" + st.Height + " 启动骨架=" + (st.BootPresent > 0 ? "仍在" : "已移除") +
+                                  " 会话行=" + st.SessionRows + "，标题「" + st.Title + "」", Log.KindGood);
+                            double totalUsable = startedAt > DateTime.MinValue ? (DateTime.Now - startedAt).TotalSeconds : 0;
+                            Log.W("=== 可输入 · 全程 " + totalUsable.ToString("0.0") + "s（之后仅后台记录稳定耗时） ===", Log.KindGood);
+                            // v5.9.42：立即显示模式在首次可用时结束探测，不再为后台稳定统计占用 CPU。
+                            // 只有显式启用了隐藏稳定模式才继续收集视觉稳定判据。
+                            if (!windowHidden || windowRevealed)
                             {
-                                Log.W("界面回退（节点 " + prev.Nodes + " → " + cur.Nodes + "），重新等", Log.KindDim);
-                                calm = 0;
-                                prev = cur;
-                                continue;
+                                Finish(true, "可用");
+                                WriteStartupReport(marks, startedAt, spawnEpochMs, tracePort, "input_ready");
+                                doneOnInput = true;
+                                break;
                             }
-                            if (cur.Nodes <= prev.Nodes)
+                            WriteStartupReport(marks, startedAt, spawnEpochMs, tracePort, "input_ready");
+                            lastNLogMs = tms;
+                            calm = 0;
+                            prev = null;
+                            continue;
+                        }
+                        if (inputLogged)
+                        {
+                            // 真正的“外观稳定”：不只是节点数不增，还要求全部插件 active、字体就绪、样式表和实际计算样式签名不变。
+                            bool visualReady = st.InputReady && st.FontsReady > 0 && st.PluginsSettled > 0 && st.VisualSig.Length > 0;
+                            bool unchanged = visualReady && prev != null && st.Nodes <= prev.Nodes && st.VisualSig == prev.VisualSig;
+                            if (unchanged)
                             {
                                 calm++;
-                                Log.W("第 " + calm + "/2 轮不再增长：节点=" + prev.Nodes + " → " + cur.Nodes, Log.KindDim);
-                                if (calm >= 2) { stable = true; break; }
+                                if (calm == 1) quietSinceMs = tms;
                             }
                             else
                             {
                                 calm = 0;
-                                Log.W("界面还在变化：节点 " + prev.Nodes + " → " + cur.Nodes + "，继续等", Log.KindDim);
+                                quietSinceMs = -1;
                             }
-                            prev = cur;
+                            if (calm >= 2 && quietSinceMs >= 0 && tms - quietSinceMs >= Cfg.StableGapMs && !stable)
+                            {
+                                stable = true;
+                                marks["dom_stable"] = tms;
+                                marks["visual_stable"] = tms;
+                                Log.W("界面已稳定：拉起后 " + (tms / 1000.0).ToString("0.0") + "s，DOM 节点=" + st.Nodes +
+                                      "（较可用时 " + (st.Nodes - inputState.Nodes) + "），可用输入框=" + st.UsableInputs +
+                                      " 字体=" + (st.FontsReady > 0 ? "就绪" : "未就绪") + " 插件=" + (st.PluginsSettled > 0 ? "全部加载" : "加载中"), Log.KindGood);
+                                if (windowHidden && !windowRevealed)
+                                {
+                                    RevealWindow("界面外观已稳定，显示 DSH 主窗口");
+                                    Finish(true, "已稳定显示");
+                                }
+                                break;
+                            }
+                            if (tms - lastNLogMs >= 1000)
+                            {
+                                lastNLogMs = tms;
+                                Log.W("等待外观稳定：节点=" + st.Nodes + "（可用时 " + inputState.Nodes + "）会话行=" + st.SessionRows +
+                                      " 字体=" + (st.FontsReady > 0 ? "就绪" : "未就绪") + " 插件=" + (st.PluginsSettled > 0 ? "全部加载" : "加载中") +
+                                      " 外观签名=" + st.VisualSig.Length + "字符 连续稳定轮=" + calm, Log.KindDim);
+                            }
+                            prev = st;
                         }
-                        if (stable)
-                        {
-                            okState = cur;
-                            break;
-                        }
-                        continue;
                     }
-                    Log.W("等待界面渲染：节点=" + (st.Ok ? st.Nodes.ToString() : "-") +
-                          " 输入框=" + (st.Ok ? (st.Editable + st.TextAreas).ToString() : "-") +
-                          " 高度=" + (st.Ok ? st.Height.ToString() : "-") +
-                          (st.Ok || st.Error.Length == 0 ? "" : " [" + st.Error + "]"),
-                          st.Ok ? Log.KindDim : Log.KindBad);
-                    Thread.Sleep(1000);
-                    renderMs += 1000;
+                    Thread.Sleep(TraceGapMs);
                 }
 
-                if (okState == null)
+                if (!inputLogged)
                 {
+                    if (myGen != Thread.VolatileRead(ref launchGen)) return;
+                    if (windowHidden && !windowRevealed) RevealWindow("界面未判定可用但启动超时，显示 DSH 窗口");
                     if (refused * 3 >= Cfg.RenderWaitSec)
                     {
-                        Log.W("CDP 全程拒绝连接（端口 " + Cfg.CdpPort + "），无法判定界面是否画完", Log.KindBad);
+                        Log.W("CDP 全程拒绝连接（端口 " + tracePort + "），无法判定界面是否可用", Log.KindBad);
                         Log.W("  DSH 本身是起来的：窗口已在，界面大概率已可用。这是探测问题，不是启动失败。", Log.KindBad);
                     }
-                    else Log.W("界面在 " + Cfg.RenderWaitSec + " 秒内没画完，只警告不杀进程", Log.KindBad);
+                    else Log.W("界面在 " + Cfg.RenderWaitSec + " 秒内没有出现可见可用输入框，只警告不杀进程", Log.KindBad);
+                    marks["timeout_reason"] = refused * 3 >= Cfg.RenderWaitSec ? -1 : -2;
+                    WriteStartupReport(marks, startedAt, spawnEpochMs, tracePort, "timeout");
                     Finish(false, "渲染超时");
                     return;
                 }
 
-                Log.W("DSH 界面就绪：拉起后 " + swLaunch.Elapsed.TotalSeconds.ToString("0.0") + "s，" +
-                      "DOM 节点=" + okState.Nodes +
-                      " 输入框已挂载 高度=" + okState.Height +
-                      "，标题「" + okState.Title + "」", Log.KindGood);
+                if (!doneOnInput && !stable)
+                {
+                    marks["dom_stable_timeout"] = swLaunch.Elapsed.TotalMilliseconds;
+                    if (windowHidden && !windowRevealed) RevealWindow("界面已可用但外观未稳定，等待达到上限，显示 DSH 窗口");
+                    Log.W("界面已可用，但等待外观稳定达到上限（节点/插件/字体/样式签名）；不再阻塞，直接记录", Log.KindDim);
+                }
+                if (!doneOnInput)
+                    WriteStartupReport(marks, startedAt, spawnEpochMs, tracePort, stable ? "stable" : "usable_not_stable");
 
                 // 内存看门狗延后就绪后再挂：避免冷启动最忙的几秒注入 JS 或回收内存造成硬缺页回读。
                 Log.W("第 6 步：拉起内存看门狗（后台维护，不影响启动）", Log.KindDim);
@@ -2084,13 +2342,67 @@ namespace DshLauncher
                 guardStarted = true;
 
                 double total = startedAt > DateTime.MinValue ? (DateTime.Now - startedAt).TotalSeconds : 0;
-                Log.W("=== 完成 · 全程 " + total.ToString("0.0") + "s ===", Log.KindGood);
-                Finish(true, "就绪");
+                Log.W("=== 完成 · 全程 " + total.ToString("0.0") + "s（可输入 " + marks["input_ready"].ToString("0.0") + "ms，窗口显示 " +
+                      (marks.ContainsKey("window_revealed") ? marks["window_revealed"].ToString("0.0") + "ms" : "未记录") + "） ===", Log.KindGood);
+                Log.W("启动阶段计时已写入 " + Path.Combine(Cfg.ExeDir, "logs", "startup-timing-last.json"), Log.KindDim);
             }
             catch (Exception ex)
             {
+                if (windowHidden && !windowRevealed && windowHandle != IntPtr.Zero)
+                {
+                    try { Native.ShowWindowAsync(windowHandle, Native.SW_SHOW); Native.ShowWindowAsync(windowHandle, Native.SW_MAXIMIZE); } catch { }
+                }
                 Log.W("启动过程出错：" + ex.GetType().Name + " " + ex.Message, Log.KindBad);
                 Finish(false, "出错");
+            }
+        }
+
+        static long CfgEpochMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        // 每次启动写一份 JSON，供做 A/B 与定位「8.8 秒去哪了」。
+        void WriteStartupReport(Dictionary<string, double> marks, DateTime clickAt, long spawnEpochMs, int port, string stage)
+        {
+            try
+            {
+                string evalErr = "";
+                string rendererJson = Cdp.Eval(port, "JSON.stringify(globalThis.__DSH_STARTUP_TRACE__||null)", out evalErr);
+                if (string.IsNullOrEmpty(rendererJson)) rendererJson = "null";
+                var sb = new StringBuilder();
+                sb.Append("{\n");
+                sb.Append("  \"schema\": 1,\n");
+                sb.Append("  \"stage\": \"").Append(stage).Append("\",\n");
+                sb.Append("  \"launcherVersion\": \"").Append(Cfg.Ver).Append("\",\n");
+                sb.Append("  \"clickTime\": \"").Append(clickAt.ToString("yyyy-MM-dd HH:mm:ss.fff")).Append("\",\n");
+                sb.Append("  \"spawnEpochMs\": ").Append(spawnEpochMs).Append(",\n");
+                sb.Append("  \"port\": ").Append(port).Append(",\n");
+                long clickEpoch = clickAt > DateTime.MinValue ? (long)(clickAt.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds : 0;
+                sb.Append("  \"click_to_spawn_ms\": ").Append(clickEpoch > 0 ? Math.Max(0, spawnEpochMs - clickEpoch).ToString() : "0").Append(",\n");
+                sb.Append("  \"marks\": {\n");
+                bool first = true;
+                foreach (var kv in marks)
+                {
+                    if (!first) sb.Append(",\n");
+                    first = false;
+                    sb.Append("    \"").Append(kv.Key).Append("\": ").Append(kv.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                sb.Append("\n  },\n");
+                if (evalErr.Length > 0) sb.Append("  \"rendererEvalError\": \"").Append(evalErr.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\",\n");
+                sb.Append("  \"renderer\": ").Append(string.IsNullOrEmpty(rendererJson) ? "null" : rendererJson).Append("\n");
+                sb.Append("}\n");
+                string dir = Path.Combine(Cfg.ExeDir, "logs");
+                Directory.CreateDirectory(dir);
+                string text = sb.ToString();
+                string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                string finalPath = Path.Combine(dir, "startup-timing-" + stamp + "-" + stage + ".json");
+                File.WriteAllText(finalPath, text, new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, "startup-timing-last.json"), text, new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                Log.W("写启动阶段计时失败：" + ex.GetType().Name + " " + ex.Message, Log.KindDim);
             }
         }
 
