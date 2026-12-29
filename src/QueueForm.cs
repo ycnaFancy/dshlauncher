@@ -147,16 +147,15 @@ namespace DshLauncher
             return id ?? "";
         }
 
-        public static Dictionary<string, object> Join(string name, string priorityCode, out string error)
+        public static Dictionary<string, object> Join(string name, out string error)
         {
-            return Join(name, priorityCode, "", out error);
+            return Join(name, "", out error);
         }
 
-        public static Dictionary<string, object> Join(string name, string priorityCode, string period, out string error)
+        public static Dictionary<string, object> Join(string name, string period, out string error)
         {
             int status;
-            string body = "{\"clientId\":" + Quote(ClientId) + ",\"name\":" + Quote(name ?? "") +
-                ",\"priorityCode\":" + Quote(priorityCode ?? "");
+            string body = "{\"clientId\":" + Quote(ClientId) + ",\"name\":" + Quote(name ?? "");
             if (!string.IsNullOrEmpty(period)) body += ",\"period\":" + Quote(period);
             body += "}";
             Dictionary<string, object> o = PostJson("/api/join", body, 10000, out status, out error);
@@ -279,7 +278,7 @@ namespace DshLauncher
         }
     }
 
-    // 排队对话框：无需登录即可排队；支持付费插队码（优先于普通票）；
+    // 排队对话框：无需登录即可排队；置顶仅由管理员在管理端设置；
     // 排到后弹出提醒（置顶），60 秒内不响应自动跳过。提醒开关由服务端管理员统一控制。
     internal sealed class QueueForm : Form
     {
@@ -292,9 +291,7 @@ namespace DshLauncher
         Label lblBig;
         Label lblPos;
         Label lblHint;
-        Label lblCodeHint;
         TextBox txtName;
-        TextBox txtCode;
         Button btnJoin;
         Button btnLeave;
         Button btnRespond;
@@ -310,7 +307,6 @@ namespace DshLauncher
         DateTime deadline = DateTime.MinValue;
         DateTime lastPollAt = DateTime.MinValue;
         bool polling;
-        bool priorityTicket;
 
         // v2：时段选择 + 未响应恢复原位置
         string selectedPeriod = RemoteQueue.PeriodP1;
@@ -425,7 +421,7 @@ namespace DshLauncher
             ruleMid.BackColor = Ui.Hair;
             Controls.Add(ruleMid);
 
-            // 输入区：昵称 + 插队码（发丝线套框输入）
+            // 输入区：昵称（发丝线套框输入）
             Label nameHead = new Label();
             nameHead.AutoSize = true;
             nameHead.Text = "昵称（可选）";
@@ -436,17 +432,6 @@ namespace DshLauncher
 
             txtName = UiKit.LineInput(this, sc, 20, 240, 140, 30);
             txtName.Text = Ini.Get("queue_name", "");
-
-            lblCodeHint = new Label();
-            lblCodeHint.AutoSize = true;
-            lblCodeHint.Text = "插队码（找群主领取，没有留空）";
-            lblCodeHint.ForeColor = Ui.Sub;
-            lblCodeHint.Font = new Font("Microsoft YaHei UI", 9f);
-            lblCodeHint.Location = new Point(P(172), P(220));
-            Controls.Add(lblCodeHint);
-
-            txtCode = UiKit.LineInput(this, sc, 172, 240, 150, 30);
-            txtCode.CharacterCasing = CharacterCasing.Upper;
 
             // v2 时段选择：三个独立时段（p1 上午 / p2 下午 / p3 晚间），状态来自 status.snapshot.periods
             btnP1 = MakeBtn("上午", 0, 0, 160);
@@ -693,14 +678,13 @@ namespace DshLauncher
         void DoJoin()
         {
             string name = txtName.Text.Trim();
-            string code = txtCode.Text.Trim().ToUpper();
             string period = selectedPeriod;
             Ini.Set("queue_name", name);
             btnJoin.Enabled = false;
             Thread t = new Thread(() =>
             {
                 string err;
-                Dictionary<string, object> o = RemoteQueue.Join(name, code, period, out err);
+                Dictionary<string, object> o = RemoteQueue.Join(name, period, out err);
                 BeginInvoke(new Action(() =>
                 {
                     btnJoin.Enabled = true;
@@ -715,8 +699,7 @@ namespace DshLauncher
                     if (RemoteQueue.Str(o, "ok", "") != "True")
                     {
                         string msg = "加入失败";
-                        if (e2 == "invalid_priority_code") msg = "插队码无效或已被使用";
-                        else if (e2 == "queue_full") msg = "队列已满（最多 " + RemoteQueue.Int(o, "maxQueue", 500) + " 人），请稍后再试";
+                        if (e2 == "queue_full") msg = "队列已满（最多 " + RemoteQueue.Int(o, "maxQueue", 500) + " 人），请稍后再试";
                         else if (e2 == "invalid_period") msg = "所选时段无效，请重新选择时段";
                         else if (e2 != "") msg = "加入失败：" + e2;
                         lblHint.ForeColor = Ui.Red;
@@ -725,8 +708,6 @@ namespace DshLauncher
                         return;
                     }
                     ticket = RemoteQueue.Str(o, "ticket", "");
-                    priorityTicket = RemoteQueue.Str(o, "priority", "") == "True";
-                    string used = RemoteQueue.Str(o, "priorityUsed", "");
                     string pj = RemoteQueue.Str(o, "period", "");
                     if (pj != "") selectedPeriod = pj;
                     reclaimMode = false;
@@ -738,15 +719,7 @@ namespace DshLauncher
                     btnReclaim.Visible = false;
                     btnReclaim.Enabled = false;
                     btnRespond.Visible = true;
-                    if (priorityTicket)
-                    {
-                        AppendLog("已使用插队码加入排队，票据 " + ticket + "（付费优先）");
-                        txtCode.Text = "";
-                    }
-                    else
-                    {
-                        AppendLog("已加入排队，票据 " + ticket);
-                    }
+                    AppendLog("已加入排队，票据 " + ticket);
                     PollTick();
                 }));
             });
@@ -768,7 +741,6 @@ namespace DshLauncher
                     RemoteQueue.SetTicket("");
                     RemoteQueue.SetNotified(false);
                     lastState = "";
-                    priorityTicket = false;
                     ClearReclaimUi();
                     lblBig.Text = "未在排队";
                     lblBig.ForeColor = Ui.Blue;
@@ -799,8 +771,8 @@ namespace DshLauncher
                 {
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
-                        AppendLog("请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
-                        lblHint.Text = "请立即QQ私聊群主发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
+                        AppendLog("请立即QQ私聊管理员发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
+                        lblHint.Text = "请立即QQ私聊管理员发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
                         lblHint.ForeColor = Ui.Green;
                     }
                     else
@@ -941,14 +913,12 @@ namespace DshLauncher
                     long dur = 0;
                     if (m.ContainsKey("durationMs") && m["durationMs"] != null) { try { dur = Convert.ToInt64(m["durationMs"]); } catch { } }
                     bool rec = RemoteQueue.Str(m, "reclaimed", "") == "True";
-                    bool pr = RemoteQueue.Str(m, "priority", "") == "True";
                     sb.Append("#").Append(seq).Append("  ").Append(name).Append("  ·  ").Append(pn).Append("  ·  ").Append(day.Length >= 5 ? day.Substring(5) : day).Append("  ·  服务 ").Append(MileDur(dur));
                     if (rec) sb.Append("  [恢复过]");
-                    if (pr) sb.Append("  [优先]");
                     sb.Append(Environment.NewLine);
                 }
             }
-            if (n == 0) sb.Append("还没有成功服务的记录：群主点「完成」后会出现在这里。");
+            if (n == 0) sb.Append("还没有成功服务的记录：QQ管理员点「完成」后会出现在这里。");
             string text = sb.ToString();
             lblMile.Text = "成功服务里程碑 · 全时段累计已服务 " + total + " 人";
             if (mileTotal != total || mileSig != text)
@@ -1080,7 +1050,6 @@ namespace DshLauncher
                 RemoteQueue.SetNotified(false);
                 ticket = "";
                 lastState = "";
-                priorityTicket = false;
                 ApplyPeriodButtons();
                 return;
             }
@@ -1090,8 +1059,7 @@ namespace DshLauncher
             int ahead = RemoteQueue.Int(o, "ahead", 0);
             int waitN = RemoteQueue.Int(o, "waitingCount", 0);
             int turn = RemoteQueue.Int(o, "turnSeconds", 60);
-            bool prio = RemoteQueue.Str(o, "priority", "") == "True";
-            priorityTicket = prio;
+            bool priority = RemoteQueue.Str(o, "priority", "") == "True";
 
             if (st == "offered" || st == "serving" || (found && pos == 0))
             {
@@ -1112,16 +1080,16 @@ namespace DshLauncher
                 if (st == "responded" && lastState != "responded")
                 {
                     deadline = remMs >= 0 ? now.AddMilliseconds(remMs) : now.AddSeconds(turn);
-                    AppendLog("请立即QQ私聊群主发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
+                    AppendLog("请立即QQ私聊管理员发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
                 }
                 // 每次轮询都用服务端剩余时间校准，避免关窗重开/时钟漂移
                 if ((st == "offered" || st == "responded") && remMs >= 0) deadline = now.AddMilliseconds(remMs);
                 int rem = Math.Max(0, (int)(deadline - now).TotalSeconds);
                 if (st == "serving") { lblBig.Text = "已确认 · 等待远程接入"; lblBig.ForeColor = Ui.Green; }
-                else if (st == "responded") { lblBig.Text = "已响应 · 等待群主确认"; lblBig.ForeColor = Ui.Green; }
+                else if (st == "responded") { lblBig.Text = "已响应 · 等待管理员确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
-                lblPos.Text = st == "serving" ? "群主已确认，远程师傅马上接入，请保持窗口打开。" :
-                    st == "responded" ? "请立即QQ私聊群主发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
+                lblPos.Text = st == "serving" ? "管理员已确认，远程师傅马上接入，请保持窗口打开。" :
+                    st == "responded" ? "请立即QQ私聊管理员发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
                     turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
                 btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;
@@ -1134,8 +1102,8 @@ namespace DshLauncher
                 }
                 return;
             }
-            lblBig.Text = "排队中 · 你排在第 " + pos + " 位" + (prio ? "（插队优先）" : "");
-            lblBig.ForeColor = prio ? Color.FromArgb(0x7B, 0x3F, 0xE4) : Ui.Blue;
+            lblBig.Text = "排队中 · 你排在第 " + pos + " 位" + (priority ? "（管理员置顶）" : "");
+            lblBig.ForeColor = Ui.Blue;
             string waitTxt = "前面还有 " + ahead + " 人 · 等待队列共 " + waitN + " 人";
             if (!notifyOn) waitTxt += " · 师傅休息中，恢复后才叫号";
             else if (!PeriodIsOpenNow(selectedPeriod)) waitTxt += " · 未到叫号时间，已排好，到点按序叫号。";

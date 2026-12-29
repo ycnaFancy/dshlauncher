@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 群主端管理窗（不打开网页）：查看队列、二次确认接入、完成/跳过、暂停/恢复叫号、生成插队码。
+    // 群主端管理窗（不打开网页）：查看队列、二次确认接入、完成/跳过、暂停/恢复叫号、管理员置顶。
     // 用本机构建内嵌的 ADMIN_TOKEN（或 launcher.ini 的 queue_admin_token）调 /api/admin/*。
     internal sealed class AdminForm : Form
     {
@@ -61,16 +61,13 @@ namespace DshLauncher
         List<Dictionary<string, object>> currents = new List<Dictionary<string, object>>();
         Label lblMsg;
         ListBox lstQueue;
-        ListBox lstCodes;
         TextBox txtLog;
         Button btnConfirm;
         Button btnComplete;
         Button btnSkip;
         Button btnNotify;
         Button btnPrioritize;
-        Button btnGen;
         Button btnRefresh;
-        Button btnRevoke;
         Button btnClose;
         System.Windows.Forms.Timer tick;
         System.Windows.Forms.Timer svcTick;
@@ -80,7 +77,6 @@ namespace DshLauncher
         string curState = "";
         string activePeriod = "";
         List<Dictionary<string, object>> waiting = new List<Dictionary<string, object>>();
-        List<Dictionary<string, object>> codes = new List<Dictionary<string, object>>();
         List<Dictionary<string, object>> periods = new List<Dictionary<string, object>>();
         Label lblMile;
         ListBox lstMile;
@@ -141,7 +137,7 @@ namespace DshLauncher
 
             Label sub = new Label();
             sub.AutoSize = true;
-            sub.Text = "查看队列 · 确认接入 · 完成 / 跳过 · 暂停叫号 · 生成插队码";
+            sub.Text = "查看队列 · 确认接入 · 完成 / 跳过 · 暂停叫号 · 管理员置顶";
             sub.Font = new Font("Microsoft YaHei UI", 9f);
             sub.ForeColor = Ui.Sub;
             sub.Location = new Point(P(54), P(38));
@@ -192,7 +188,7 @@ namespace DshLauncher
             btnNotify = UiKit.Ghost("暂停叫号（休息）", sc, 440, 130, 160, 30);
             btnNotify.Click += (o, e) => ToggleNotify();
             Controls.Add(btnNotify);
-            btnPrioritize = UiKit.Ghost("置顶选中", sc, 610, 130, 110, 30);
+            btnPrioritize = UiKit.Ghost("管理员置顶", sc, 610, 130, 110, 30);
             btnPrioritize.Click += (o, e) => Prioritize();
             Controls.Add(btnPrioritize);
 
@@ -231,7 +227,7 @@ namespace DshLauncher
 
             Label qHead = new Label();
             qHead.AutoSize = true;
-            qHead.Text = "等待队列（点选后可按「置顶选中」提升为优先）";
+            qHead.Text = "等待队列（点选后可按「管理员置顶」排到普通票之前）";
             qHead.ForeColor = Ui.Sub;
             qHead.Font = new Font("Microsoft YaHei UI", 9f);
             qHead.Location = new Point(P(20), P(292));
@@ -248,45 +244,19 @@ namespace DshLauncher
             lstQueue.ForeColor = Ui.Ink;
             qFrame.Controls.Add(lstQueue);
 
-            btnGen = UiKit.Ghost("生成插队码（自动复制）", sc, 20, 456, 180, 30);
-            btnGen.Click += (o, e) => GenerateCode();
-            Controls.Add(btnGen);
             btnRefresh = UiKit.Ghost("刷新", sc, 210, 456, 80, 30);
             btnRefresh.Click += (o, e) => { PollOnce(); };
             Controls.Add(btnRefresh);
-            btnRevoke = UiKit.Ghost("销毁选中插队码", sc, 300, 456, 130, 30);
-            btnRevoke.ForeColor = Ui.Red;
-            btnRevoke.Click += (o, e) => { RevokeCode(); };
-            Controls.Add(btnRevoke);
-
-            Label cHead = new Label();
-            cHead.AutoSize = true;
-            cHead.Text = "插队码（最近 200 个）";
-            cHead.ForeColor = Ui.Sub;
-            cHead.Font = new Font("Microsoft YaHei UI", 9f);
-            cHead.Location = new Point(P(20), P(494));
-            Controls.Add(cHead);
-
-            FramePanel cFrame = UiKit.Frame(this, sc, 20, 516, 330, 116, Color.White);
-            lstCodes = new ListBox();
-            lstCodes.Location = new Point(P(8), P(6));
-            lstCodes.Size = new Size(P(314), P(104));
-            lstCodes.Font = new Font("Consolas", 9f);
-            lstCodes.IntegralHeight = false;
-            lstCodes.BorderStyle = BorderStyle.None;
-            lstCodes.BackColor = Color.White;
-            lstCodes.ForeColor = Ui.Ink;
-            cFrame.Controls.Add(lstCodes);
 
             Label lHead = new Label();
             lHead.AutoSize = true;
             lHead.Text = "操作日志";
             lHead.ForeColor = Ui.Sub;
             lHead.Font = new Font("Microsoft YaHei UI", 9f);
-            lHead.Location = new Point(P(360), P(494));
+            lHead.Location = new Point(P(20), P(494));
             Controls.Add(lHead);
 
-            FramePanel lFrame = UiKit.Frame(this, sc, 360, 516, 360, 116, Color.White);
+            FramePanel lFrame = UiKit.Frame(this, sc, 20, 516, 700, 116, Color.White);
             txtLog = new TextBox();
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -296,7 +266,7 @@ namespace DshLauncher
             txtLog.ForeColor = Ui.Grey;
             txtLog.Font = new Font("Consolas", 9f);
             txtLog.Location = new Point(P(8), P(6));
-            txtLog.Size = new Size(P(344), P(104));
+            txtLog.Size = new Size(P(684), P(104));
             lFrame.Controls.Add(txtLog);
 
             // 成功服务里程碑：全时段累计 + 最近名单（昵称后两字已脱敏为 xx）
@@ -450,10 +420,8 @@ namespace DshLauncher
                 long dur = 0;
                 if (m.ContainsKey("durationMs") && m["durationMs"] != null) { try { dur = Convert.ToInt64(m["durationMs"]); } catch { } }
                 bool rec = RemoteQueue.Str(m, "reclaimed", "") == "True";
-                bool pr = RemoteQueue.Str(m, "priority", "") == "True";
                 sb.Append("#").Append(seq.PadLeft(3, ' ')).Append("  ").Append(name.PadRight(10, ' ')).Append("  ").Append(pn).Append("  ").Append(day.Length >= 5 ? day.Substring(5) : day).Append("  服务 ").Append(MileDur(dur));
                 if (rec) sb.Append("  [恢复过]");
-                if (pr) sb.Append("  [优先]");
                 sb.Append(Environment.NewLine);
             }
             if (list.Count == 0) sb.Append("还没有成功服务的记录：点「完成并叫下一位」后会出现在这里。");
@@ -541,8 +509,8 @@ namespace DshLauncher
             notifyOn = RemoteQueue.Str(o, "notifyEnabled", "True") != "False";
             int wc = RemoteQueue.Int(o, "waitingCount", 0);
             int maxQ = RemoteQueue.Int(o, "maxQueue", 500);
-            int pc = RemoteQueue.Int(o, "priorityCount", 0);
-            lblInfo.Text = "叫号：" + (notifyOn ? "开启" : "休息中（暂停叫号）") + " · 等待 " + wc + " / " + maxQ + " 人 · 优先票 " + pc + " 张";
+        int pc = RemoteQueue.Int(o, "priorityCount", 0);
+            lblInfo.Text = "叫号：" + (notifyOn ? "开启" : "休息中（暂停叫号）") + " · 等待 " + wc + " / " + maxQ + " 人 · 管理员置顶 " + pc + " 张";
             btnNotify.Text = notifyOn ? "暂停叫号（休息）" : "恢复叫号";
 
             // 同时叫号最多 3 张，每张一行独立操作
@@ -598,9 +566,9 @@ namespace DshLauncher
             {
                 string tk = RemoteQueue.Str(w, "ticket", "");
                 string nm = RemoteQueue.Str(w, "name", "");
-                bool pr = RemoteQueue.Str(w, "priority", "") == "True";
+            bool pr = RemoteQueue.Str(w, "priority", "") == "True";
                 int pos = RemoteQueue.Int(w, "position", 0);
-                lstQueue.Items.Add(pos.ToString().PadLeft(3) + ". " + tk + (pr ? "  [优先]" : "") + (nm != "" ? "  " + nm : ""));
+                lstQueue.Items.Add(pos.ToString().PadLeft(3) + ". " + tk + (pr ? "  [管理员置顶]" : "") + (nm != "" ? "  " + nm : ""));
             }
             lstQueue.EndUpdate();
             if (pickedTicket != "")
@@ -615,31 +583,6 @@ namespace DshLauncher
                 }
             }
             btnPrioritize.Enabled = waiting.Count > 0;
-
-            string pickedCode = "";
-            if (lstCodes.SelectedIndex >= 0 && lstCodes.SelectedIndex < codes.Count)
-                pickedCode = RemoteQueue.Str(codes[lstCodes.SelectedIndex], "code", "");
-            codes = ToList(o, "codes");
-            lstCodes.BeginUpdate();
-            lstCodes.Items.Clear();
-            foreach (Dictionary<string, object> c in codes)
-            {
-                bool used = RemoteQueue.Str(c, "used", "") == "True";
-                lstCodes.Items.Add(RemoteQueue.Str(c, "code", "") + (used ? "  已用" : "  可用"));
-            }
-            lstCodes.EndUpdate();
-            if (pickedCode != "")
-            {
-                for (int k = 0; k < codes.Count; k++)
-                {
-                    if (RemoteQueue.Str(codes[k], "code", "") == pickedCode)
-                    {
-                        lstCodes.SelectedIndex = k;
-                        break;
-                    }
-                }
-            }
-            btnRevoke.Enabled = lstCodes.SelectedIndex >= 0 && RemoteQueue.Str(codes[Math.Max(0, lstCodes.SelectedIndex)], "used", "") != "True";
         }
 
         static string FmtDur(long ms)
@@ -726,45 +669,7 @@ namespace DshLauncher
             int i = lstQueue.SelectedIndex;
             if (i < 0 || i >= waiting.Count) { SetMsg("请先在等待队列里选中一张票", true); return; }
             string tk = RemoteQueue.Str(waiting[i], "ticket", "");
-            Post("/api/admin/prioritize", "{\"ticket\":" + RemoteQueue.Quote(tk) + "}");
-        }
-
-        void RevokeCode()
-        {
-            int i = lstCodes.SelectedIndex;
-            if (i < 0 || i >= codes.Count) { SetMsg("请先在插队码列表里选中一个码", true); return; }
-            string code = RemoteQueue.Str(codes[i], "code", "");
-            if (code == "") { SetMsg("选中的插队码无效", true); return; }
-            if (RemoteQueue.Str(codes[i], "used", "") == "True") { SetMsg("该插队码已使用，不能销毁", true); return; }
-            var r = MessageBox.Show(this, "确定销毁插队码 " + code + "？销毁后不可恢复。", "销毁插队码",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (r != DialogResult.Yes) return;
-            Post("/api/admin/codes/revoke", "{\"code\":" + RemoteQueue.Quote(code) + "}");
-        }
-
-        void GenerateCode()
-        {
-            Thread t = new Thread(() =>
-            {
-                string err;
-                Dictionary<string, object> o = RemoteQueue.Admin("POST", "/api/admin/codes", WithPeriod("{\"count\":1}"), out err);
-                if (IsDisposed) return;
-                BeginInvoke(new Action(() =>
-                {
-                    if (o == null) { SetMsg("生成失败：" + err, true); return; }
-                    string code = "";
-                    foreach (Dictionary<string, object> c in ToList(o, "codes")) code = RemoteQueue.Str(c, "code", "");
-                    if (code != "")
-                    {
-                        try { Clipboard.SetText(code); } catch { }
-                        SetMsg("已生成插队码并复制到剪贴板：" + code, false);
-                        AppendLog("生成插队码：" + code + "（已复制）");
-                    }
-                    PollOnce();
-                }));
-            });
-            t.IsBackground = true;
-            t.Start();
+        Post("/api/admin/prioritize", "{\"ticket\":" + RemoteQueue.Quote(tk) + "}");
         }
     }
 }

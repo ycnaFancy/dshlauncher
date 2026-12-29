@@ -56,6 +56,7 @@ namespace DshLauncher
         public TutorialPack Pack = new TutorialPack();
         public List<TutorialPack> Payloads = new List<TutorialPack>();
         public List<TutorialStep> Steps = new List<TutorialStep>();
+        public string Banner = "插件作者不是我，我只是免费给小白提供教程";
 
         public static string ReadRes(string name)
         {
@@ -94,6 +95,7 @@ namespace DshLauncher
             if (root.ContainsKey("subtitle")) p.Subtitle = Convert.ToString(root["subtitle"]);
             if (root.ContainsKey("tutorialVersion")) p.TutorialVersion = Convert.ToString(root["tutorialVersion"]);
             if (root.ContainsKey("packVersion")) p.PackVersion = Convert.ToString(root["packVersion"]);
+            if (root.ContainsKey("banner")) d.Banner = Convert.ToString(root["banner"]);
             // 新格式：payloads 数组（每步按 action.payloadId 取自己的附件）；旧格式：单个 payload。
             if (root.ContainsKey("payloads"))
             {
@@ -350,7 +352,7 @@ namespace DshLauncher
             lblSub.Location = new Point(P(54), P(38));
             Controls.Add(lblSub);
 
-            // 顶端横幅：DSH 更新频繁提醒（无论是否解锁 Star 门都常驻显示）
+            // 顶端横幅：教程来源声明（常驻显示）
             Panel banner = new Panel();
             banner.Location = new Point(0, P(70));
             banner.Size = new Size(P(920), P(38));
@@ -359,7 +361,7 @@ namespace DshLauncher
             Label lblBanner = new Label();
             lblBanner.AutoSize = false;
             lblBanner.Dock = DockStyle.Fill;
-            lblBanner.Text = "DSH更新频繁，若感觉失效就重新走一遍流程";
+            lblBanner.Text = string.IsNullOrWhiteSpace(data.Banner) ? "插件作者不是我，我只是免费给小白提供教程" : data.Banner;
             lblBanner.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
             lblBanner.ForeColor = Ui.Ink;
             lblBanner.TextAlign = ContentAlignment.MiddleCenter;
