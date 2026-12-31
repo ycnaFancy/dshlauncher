@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.46.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.46.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.48.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.48.0")]
 
 
 
@@ -35,7 +35,7 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.46";
+        public const string Ver = "v5.9.48";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1551,6 +1551,18 @@ namespace DshLauncher
             try { BeginInvoke(a); } catch { }
         }
 
+        // v5.9.48：杀软排除层写不进（非管理员）时，问一句要不要以管理员身份重试。
+        // 必须在 UI 线程调用（DoLaunch 通过 Invoke 回到这里）；只回答「是 / 否」，提权动作由调用方做。
+        bool AskElevateAvExclusion()
+        {
+            var r = MessageBox.Show(this,
+                "要让杀软不扫描 DSH，需要往 Windows Defender 的排除项里写几条记录，但当前启动器不是以管理员身份运行的，写不进去。" + Environment.NewLine + Environment.NewLine +
+                "点「是」会以管理员身份重试一次（Windows 会弹 UAC 确认框）；点「否」跳过排除、照常启动。",
+                "杀软排除 · 需要管理员权限",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+            return r == DialogResult.Yes;
+        }
+
         // v5.9.39 起：不再读写杀毒白名单、不弹 UAC、不查杀软 WMI、不弹放行提示框。
         // 加速只依赖「单归档 app.asar」本身，任何杀软都同样生效。
         void CleanLegacyDefenderIni()
@@ -1987,9 +1999,26 @@ namespace DshLauncher
                 Log.W("未在运行，准备拉起", Log.KindDim);
                 // v5.9.45（方案 A）：不再接管 app.asar。破甲插件只认官方原包 / 原生归档指纹，
                 // 启动器合并归档会让破甲注入条目对不上而功能失效。加速改由「杀软进程排除」层承担：
-                // 先尝试对 Defender 写入 DSH 目录 + 进程 + 启动器自身的排除（失败只落日志，不弹 UAC），
-                // 再按现有原包直启。任何一步失败都不阻断启动。
-                try { AvExclusion.Apply(exe); } catch { }
+                // 先尝试对 Defender 写入 DSH 目录 + 进程 + 启动器自身的排除，再按现有原包直启。
+                // v5.9.48：写不进且原因是「非管理员」时 → 弹窗问一句是否提权；用户点「是」走 runas 自举
+                // 一个 --apply-av-excl 子进程（UAC 由系统弹）；点「否」/取消/失败一律照常启动。
+                try
+                {
+                    bool avOk = AvExclusion.Apply(exe);
+                    if (!avOk && AvExclusion.LastFailure == "noauth")
+                    {
+                        bool yes = false;
+                        try { Invoke((Action)(() => { yes = AskElevateAvExclusion(); })); } catch { }
+                        if (yes)
+                        {
+                            Log.W("杀软排除层：以管理员身份重试写入排除…", Log.KindDim);
+                            bool elevOk = AvExclusion.TryElevatedApply(exe);
+                            if (elevOk) Log.W("杀软排除层：提权后已写入 Defender 排除", Log.KindGood);
+                            else Log.W("杀软排除层：提权重试未成功（用户取消或写入失败），照常启动", Log.KindDim);
+                        }
+                    }
+                }
+                catch { }
 
                 Log.W("第 3 步：准备 profile 并按官方原包直启", Log.KindDim);
                 string profile = Cfg.ProfileDir;
@@ -2541,6 +2570,19 @@ namespace DshLauncher
         [STAThread]
         static void Main(string[] args)
         {
+            // v5.9.48：提权子进程入口——父进程用 runas 拉起自己带这个参数，写 Defender 排除后直接退出。
+            // 不走窗口/登录/看门狗任何一条路径；结果由父进程读 DoneKey 判定。
+            if (args != null && args.Length >= 2 &&
+                string.Equals(args[0], "--apply-av-excl", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    Cfg.Init();   // 设好 Ini.File（与父进程同一个 exe 目录）
+                    AvExclusion.ApplyElevated(args[1]);
+                }
+                catch { }
+                return;
+            }
             foreach (string a in args)
                 if (string.Equals(a, "--autolaunch", StringComparison.OrdinalIgnoreCase)) AutoLaunch = true;
             Dpi.Enable();

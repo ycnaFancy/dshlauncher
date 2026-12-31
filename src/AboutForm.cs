@@ -111,11 +111,11 @@ namespace DshLauncher
 
             // 二：反电源节流
             FramePanel c2 = AddCard(20, 238, 920, 102, false);
-            Label t2 = MakeTitle("二、排除层失败也不阻断启动：不弹 UAC、不查 WMI");
+            Label t2 = MakeTitle("二、非管理员时弹窗问一句是否提权：不查 WMI、失败不阻断启动");
             t2.Location = new Point(P(18), P(10));
             t2.Size = new Size(P(880), P(24));
             c2.Controls.Add(t2);
-            Label b2 = MakeBody("杀软排除层只在启动前试一次：能写 Defender 排除（目录 + 进程 + 启动器自身）就写，写不进（无管理员权限、第三方杀软拦截、非 Defender 主机）只落一行日志——不弹 UAC、不查 WMI、绝不卡启动。第三方杀软（火绒 / 360 / 卡巴 / 迈克菲）没有公开自动化接口，请在杀软设置里手动把 DSH 目录与 DeepSeek Harness.exe 加进实时防护白名单。这里只改扫描对象，不改防护本身。");
+            Label b2 = MakeBody("杀软排除层只在启动前试一次：能写 Defender 排除（目录 + 进程 + 启动器自身）就写；当前不是管理员、写不进去时会弹窗问一句——点「是」以管理员身份重试（Windows 弹 UAC），点「否」或取消照常启动。第三方杀软（火绒 / 360 / 卡巴 / 迈克菲）没有公开自动化接口，请在杀软设置里手动把 DSH 目录与 DeepSeek Harness.exe 加进实时防护白名单。这里只改扫描对象，不改防护本身。");
             b2.Location = new Point(P(18), P(38));
             b2.Size = new Size(P(880), P(60));
             c2.Controls.Add(b2);

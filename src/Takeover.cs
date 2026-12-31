@@ -233,6 +233,7 @@ namespace DshLauncher
                 if (expectedLen.Length == 0 || new FileInfo(archive).Length.ToString() == expectedLen)
                 {
                     Log.W("合成归档已是最新（补丁指纹未变），直接启动 app.asar（跳过打包）", Log.KindGood);
+                    WriteSynthMarker(res, archive);
                     return null;
                 }
             }
@@ -280,6 +281,7 @@ namespace DshLauncher
                 AsarArchive.ReplaceInto(r.TmpPath, archive);
                 replaced = true;
                 try { Ini.Set(iniStampKey, stamp + "|" + new FileInfo(archive).Length.ToString()); } catch { }
+                WriteSynthMarker(res, archive);
 
                 if (!quiet)
                     Log.W("合成完成：改动/新增 " + r.ChangedCount + " 个文件、复用底座 " + r.UnchangedCount + " 个、外部原生资源 " +
@@ -308,6 +310,28 @@ namespace DshLauncher
             catch (Exception ex) { Log.W("恢复 app.asar 失败：" + ex.Message, Log.KindBad); }
         }
 
+        // 给破甲留的标记：合成归档是从可写 app\ 目录合并出来的（不是只读密封官方包）。
+        // 破甲侧认 resources\app.asar.launcher-synth 这个文件存在，就不把 app.asar 当「只读密封」挡补丁。
+        // 只写一个小文本文件，不碰归档内容；RollBack 时删掉。
+        const string SynthMarkerSuffix = ".launcher-synth";
+        public static string SynthMarkerPath(string archivePath) { return archivePath + SynthMarkerSuffix; }
+        static void WriteSynthMarker(string res, string archive)
+        {
+            try
+            {
+                string p = SynthMarkerPath(archive);
+                long len = File.Exists(archive) ? new FileInfo(archive).Length : -1;
+                string txt = "synthesized by dshlauncher takeover; app.asar is a merge of resources\\\\app\\\\, not a read-only sealed archive\r\n"
+                    + "archive=" + Path.GetFileName(archive) + " length=" + len + "\r\n";
+                File.WriteAllText(p, txt, new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.W("写 launcher-synth 标记失败：" + ex.Message, Log.KindBad); }
+        }
+        static void RemoveSynthMarker(string res, string archive)
+        {
+            try { string p = SynthMarkerPath(archive); if (File.Exists(p)) File.Delete(p); } catch { }
+        }
+
         // 秒退/早退时回滚：恢复到本轮合并前的 app.asar（没有备份则恢复成官方底座），并把 ini 里的指纹戳清掉。
         public static void RollBack(string archivePath)
         {
@@ -322,6 +346,7 @@ namespace DshLauncher
                 string iniStampKey = "asar_merged_stamp_" + Math.Abs(res.ToLowerInvariant().GetHashCode()).ToString();
                 try { Ini.Set(iniStampKey, ""); } catch { }
 
+                RemoveSynthMarker(res, archivePath);
                 string restoreFrom = File.Exists(rollbackCopy) ? rollbackCopy : (File.Exists(baseCopy) ? baseCopy : null);
                 if (restoreFrom != null)
                 {
