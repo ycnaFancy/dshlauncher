@@ -1,7 +1,8 @@
 namespace DshLauncher
 {
-    // 编译期配置模板 —— 仓库里只有这一份。
-    // build.bat 的回落顺序：DSH_UPDATE_BASE 环境变量 → src\BuildConfig.local.cs → 本文件。
+    // 最后兜底的空白配置模板（全空 = 不检查更新、不连排队服务）。
+    // build.bat 优先用 DSH_UPDATE_BASE 环境变量，其次 public / pure / local 配置，全都没有才回到本文件；
+    // 完整顺序见 BUILD.md 的「BuildConfig 怎么选」。
     internal static class BuildConfig
     {
         public const string UpdateBase = "";
