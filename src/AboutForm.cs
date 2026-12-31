@@ -104,7 +104,7 @@ namespace DshLauncher
             t1.Location = new Point(P(204), P(12));
             t1.Size = new Size(P(696), P(26));
             c1.Controls.Add(t1);
-            Label b1 = MakeBody("v5.9.45 起启动器默认不再接管 app.asar：破甲这类插件只认官方原包 / 原生归档的指纹，启动器一合并归档，破甲的注入条目就对不上，功能失效。所以本版采用方案 A——破甲用官方原包照常生效，DSH 升级后不用重打包；启动器只在启动前做一次只读「原包判定」，并尝试向 Defender 写入 DSH 目录与进程排除。详见 README「加载目录与杀软排除」一节。");
+            Label b1 = MakeBody("v5.9.45 起启动器默认不再接管 app.asar：破甲这类插件只认官方原包 / 原生归档的指纹，启动器一合并归档，破甲的注入条目就对不上，功能失效。所以本版采用方案 A——破甲用官方原包照常生效，DSH 升级后不用重打包；启动器只在启动前做一次只读「原包判定」，并尝试向 Defender 写入 DSH 目录与进程排除。v5.9.46 起另有加速层 B（启动后把进程树抬到 AboveNormal、后台预读 app.asar 进文件缓存，开关 accel_layer / accel_prefetch），在不接管归档的前提下把启动时间压回来。详见 README「加载目录与杀软排除」一节。");
             b1.Location = new Point(P(204), P(42));
             b1.Size = new Size(P(696), P(96));
             c1.Controls.Add(b1);
