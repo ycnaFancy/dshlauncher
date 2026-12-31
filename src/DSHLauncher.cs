@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.45.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.45.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.46.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.46.0")]
 
 
 
@@ -35,7 +35,7 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.45";
+        public const string Ver = "v5.9.46";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -2056,6 +2056,7 @@ namespace DshLauncher
                     return;
                 }
                 spawnedHost = child;
+                try { Accel.BoostTree(child, 20000); Accel.StartPrefetch(exe); } catch { }
                 double sinceLaunch = 0;
                 double launchMs = 0;
                 var swLaunch = Stopwatch.StartNew();
@@ -2468,6 +2469,7 @@ namespace DshLauncher
             string asarState = Takeover.Describe(dsh);
             Log.W("  app.asar：" + asarState, asarState.IndexOf("不完整", StringComparison.Ordinal) >= 0 ? Log.KindBad : Log.KindNormal);
 
+            Log.W("  加速层 B（不接管 app.asar）：" + (Accel.Enabled ? "开" : "关") + " · 进程优先级 AboveNormal · app.asar 预读 " + (Accel.Prefetch ? "开" : "关"), Log.KindDim);
             Log.W("--- 自检结束 ---", Log.KindDim);
         }
 
