@@ -11,7 +11,20 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 7 步教程数据（steps.json 由 build.bat 注入）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
+    // 三版教程数据（edition-1/2/3.json 由 build.bat 注入，分别对应 DSH 内核 0.2.2 / 0.3.0 / 0.4.0）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
+    internal sealed class TutorialEditionInfo
+    {
+        public readonly string Name;
+        public readonly string Kernel;
+        public readonly string Resource;
+        public TutorialEditionInfo(string name, string kernel, string resource)
+        {
+            Name = name;
+            Kernel = kernel;
+            Resource = resource;
+        }
+    }
+
     internal sealed class TutorialStep
     {
         public string Id = "";
@@ -57,6 +70,15 @@ namespace DshLauncher
         public List<TutorialPack> Payloads = new List<TutorialPack>();
         public List<TutorialStep> Steps = new List<TutorialStep>();
         public string Banner = "插件作者不是我，我只是免费给小白提供教程";
+        public string Kernel = "";
+
+        // 顺序与 DSH 内核版本一一对应；版本调整时只改这里和 build.bat。
+        public static readonly TutorialEditionInfo[] Editions = new TutorialEditionInfo[]
+        {
+            new TutorialEditionInfo("第一版", "0.2.2", "edition-1.json"),
+            new TutorialEditionInfo("第二版", "0.3.0", "edition-2.json"),
+            new TutorialEditionInfo("第三版", "0.4.0", "edition-3.json")
+        };
 
         public static string ReadRes(string name)
         {
@@ -85,11 +107,18 @@ namespace DshLauncher
 
         public static TutorialData Load()
         {
-            string json = ReadRes("steps.json");
+            return Load(Editions.Length - 1);
+        }
+
+        public static TutorialData Load(int editionIndex)
+        {
+            if (editionIndex < 0 || editionIndex >= Editions.Length) editionIndex = Editions.Length - 1;
+            string json = ReadRes(Editions[editionIndex].Resource);
             JavaScriptSerializer ser = new JavaScriptSerializer();
             ser.MaxJsonLength = int.MaxValue;
             Dictionary<string, object> root = (Dictionary<string, object>)ser.DeserializeObject(json);
             TutorialData d = new TutorialData();
+            d.Kernel = Editions[editionIndex].Kernel;
             TutorialPack p = d.Pack;
             if (root.ContainsKey("title")) p.Title = Convert.ToString(root["title"]);
             if (root.ContainsKey("subtitle")) p.Subtitle = Convert.ToString(root["subtitle"]);
@@ -239,7 +268,13 @@ namespace DshLauncher
         readonly float sc;
         int P(double v) { return UiKit.Px(sc, v); }
 
-        readonly TutorialData data;
+        readonly TutorialData[] editionData = new TutorialData[TutorialData.Editions.Length];
+        TutorialData data;
+        int editionIndex;
+        readonly List<FramePanel> editionBoxes = new List<FramePanel>();
+        readonly List<Label> editionKernels = new List<Label>();
+        readonly List<Label> editionSubs = new List<Label>();
+        Label lblBanner;
         readonly List<Button> navButtons = new List<Button>();
         readonly List<Label> navBadges = new List<Label>();
         readonly List<Panel> navMarks = new List<Panel>();
@@ -298,9 +333,12 @@ namespace DshLauncher
             sc = Dpi.Scale();
             if (sc <= 0f) sc = 1f;
 
-            data = TutorialData.Load();
+            editionIndex = TutorialData.Editions.Length - 1;
+            for (int i = 0; i < TutorialData.Editions.Length; i++)
+                editionData[i] = TutorialData.Load(i);
+            data = editionData[editionIndex];
 
-            Text = "修电脑教程 · dsh-purge 安装与适配";
+            Text = "修电脑教程 · " + data.Pack.Title + " · DSH 内核 " + data.Kernel;
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -309,7 +347,7 @@ namespace DshLauncher
             BackColor = Ui.Page;
             Font = new Font("Microsoft YaHei UI", 10f);
             DoubleBuffered = true;
-            ClientSize = new Size(P(920), P(738));
+            ClientSize = new Size(P(920), P(780));
             UiKit.ApplyIcon(this, UiKit.Skin());
 
             BuildUi();
@@ -352,105 +390,41 @@ namespace DshLauncher
             lblSub.Location = new Point(P(54), P(38));
             Controls.Add(lblSub);
 
+            // 三版教程选择条：始终展开、位于最上方（横向），每项标明对应的 DSH 内核版本。
+            BuildEditionTabs();
+
             // 顶端横幅：教程来源声明（常驻显示）
             Panel banner = new Panel();
-            banner.Location = new Point(0, P(70));
-            banner.Size = new Size(P(920), P(38));
+            banner.Location = new Point(0, P(144));
+            banner.Size = new Size(P(920), P(34));
             banner.BackColor = Ui.BlueSoft;
             Controls.Add(banner);
-            Label lblBanner = new Label();
+            lblBanner = new Label();
             lblBanner.AutoSize = false;
             lblBanner.Dock = DockStyle.Fill;
-            lblBanner.Text = string.IsNullOrWhiteSpace(data.Banner) ? "插件作者不是我，我只是免费给小白提供教程" : data.Banner;
-            lblBanner.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+            lblBanner.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
             lblBanner.ForeColor = Ui.Ink;
             lblBanner.TextAlign = ContentAlignment.MiddleCenter;
             lblBanner.BackColor = Color.Transparent;
             banner.Controls.Add(lblBanner);
+            RefreshHeader();
 
-            // 左侧步骤导航：每一项 = 左边序号条 + 序号 + 标题；选中项有蓝色左边条和浅蓝底
-            int navX = P(20), navY = P(122), navW = P(208), navItemH = P(42), navGap = P(6);
-            for (int i = 0; i < data.Steps.Count; i++)
-            {
-                int idx = i;
-                TutorialStep st = data.Steps[i];
-
-                Panel item = new Panel();
-                item.Location = new Point(navX, navY + i * (navItemH + navGap));
-                item.Size = new Size(navW, navItemH);
-                item.BackColor = Ui.Page;
-                item.Cursor = Cursors.Hand;
-
-                Panel mark = new Panel();
-                mark.Location = new Point(0, 0);
-                mark.Size = new Size(P(3), navItemH);
-                mark.BackColor = Ui.Page;
-                mark.Cursor = Cursors.Hand;
-                item.Controls.Add(mark);
-
-                Label num = new Label();
-                num.AutoSize = false;
-                num.Text = st.Order.ToString("00");
-                num.Font = new Font("Consolas", 10f, FontStyle.Bold);
-                num.ForeColor = Ui.Sub;
-                num.BackColor = Color.Transparent;
-                num.TextAlign = ContentAlignment.MiddleLeft;
-                num.Location = new Point(P(14), 0);
-                num.Size = new Size(P(26), navItemH);
-                num.Cursor = Cursors.Hand;
-                item.Controls.Add(num);
-
-                Label txt = new Label();
-                txt.AutoSize = false;
-                // 左侧目录只显示短标题（去掉括号说明）；完整标题在右侧正文里显示。
-                txt.Text = NavTitle(st.Title);
-                txt.Font = new Font("Microsoft YaHei UI", 9.5f);
-                txt.ForeColor = Ui.Grey;
-                txt.BackColor = Color.Transparent;
-                txt.TextAlign = ContentAlignment.MiddleLeft;
-                txt.Location = new Point(P(44), 0);
-                txt.Size = new Size(navW - P(52), navItemH);
-                txt.Cursor = Cursors.Hand;
-                item.Controls.Add(txt);
-
-                EventHandler click = (o, e) => SelectStep(idx);
-                item.Click += click;
-                mark.Click += click;
-                num.Click += click;
-                txt.Click += click;
-
-                item.Paint += (o, e) =>
-                {
-                    using (Pen pen = new Pen(Ui.Hair))
-                        e.Graphics.DrawRectangle(pen, 0, 0, item.Width - 1, item.Height - 1);
-                };
-
-                Controls.Add(item);
-                navItems.Add(item);
-                navBadges.Add(num);
-                navMarks.Add(mark);
-                // 占位：把标题 Label 存进按钮列表以复用状态刷新
-                Button hidden = new Button();
-                hidden.Visible = false;
-                Controls.Add(hidden);
-                hidden.Tag = item;
-                navButtons.Add(hidden);
-                item.Tag = txt;
-                navTitleLabels.Add(txt);
-            }
-
-            // 顶部发丝线（顶栏下方 + 横幅下方）
+            // 顶部发丝线（顶栏下方、横幅上下）
             Paint += (o, e) =>
             {
                 using (Pen pen = new Pen(Ui.Hair))
                 {
                     e.Graphics.DrawLine(pen, 0, P(70), ClientSize.Width, P(70));
-                    e.Graphics.DrawLine(pen, 0, P(108), ClientSize.Width, P(108));
+                    e.Graphics.DrawLine(pen, 0, P(144), ClientSize.Width, P(144));
+                    e.Graphics.DrawLine(pen, 0, P(178), ClientSize.Width, P(178));
                 }
             };
 
+            // 左侧步骤导航（按当前教程版本重建）
+            BuildNav();
+
             // 右侧内容卡片：白底 + 发丝线边框
-            card = UiKit.Frame(this, sc, 240, 122, 660, 566, Ui.Page);
+            card = UiKit.Frame(this, sc, 240, 190, 660, 540, Ui.Page);
 
             lblEyebrow = new Label();
             lblEyebrow.AutoSize = true;
@@ -570,19 +544,201 @@ namespace DshLauncher
             // 底部状态条
             lblStatus = new Label();
             lblStatus.AutoSize = false;
-            lblStatus.Location = new Point(P(22), P(700));
+            lblStatus.Location = new Point(P(22), P(742));
             lblStatus.Size = new Size(P(760), P(24));
             lblStatus.ForeColor = Ui.Sub;
             lblStatus.Font = new Font("Microsoft YaHei UI", 9f);
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(lblStatus);
 
-            Button btnClose = UiKit.Ghost("关闭", sc, 812, 698, 88, 28);
+            Button btnClose = UiKit.Ghost("关闭", sc, 812, 740, 88, 28);
             btnClose.Click += (o, e) => Close();
             Controls.Add(btnClose);
         }
 
         readonly List<Label> navTitleLabels = new List<Label>();
+
+        // 三版教程选择条：横向三张卡片，默认全部展开显示在窗体最上方。
+        void BuildEditionTabs()
+        {
+            int x0 = P(20), y0 = P(80), w = P(286), h = P(54), gap = P(11);
+            for (int i = 0; i < TutorialData.Editions.Length; i++)
+            {
+                int idx = i;
+                TutorialEditionInfo info = TutorialData.Editions[i];
+
+                FramePanel box = new FramePanel();
+                box.Location = new Point(x0 + i * (w + gap), y0);
+                box.Size = new Size(w, h);
+                box.Cursor = Cursors.Hand;
+
+                Label kernel = new Label();
+                kernel.AutoSize = false;
+                kernel.BackColor = Color.Transparent;
+                kernel.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+                kernel.ForeColor = Ui.Ink;
+                kernel.TextAlign = ContentAlignment.MiddleLeft;
+                kernel.Location = new Point(P(14), P(5));
+                kernel.Size = new Size(w - P(28), P(24));
+                kernel.Text = "DSH 内核 " + info.Kernel;
+                kernel.Cursor = Cursors.Hand;
+
+                Label sub = new Label();
+                sub.AutoSize = false;
+                sub.BackColor = Color.Transparent;
+                sub.Font = new Font("Microsoft YaHei UI", 8.5f);
+                sub.ForeColor = Ui.Sub;
+                sub.TextAlign = ContentAlignment.MiddleLeft;
+                sub.Location = new Point(P(14), P(27));
+                sub.Size = new Size(w - P(28), P(20));
+                sub.Text = info.Name + " · 教程 v" + editionData[i].Pack.TutorialVersion;
+                sub.Cursor = Cursors.Hand;
+
+                EventHandler click = (o, e) => SelectEdition(idx);
+                box.Click += click;
+                kernel.Click += click;
+                sub.Click += click;
+
+                box.Controls.Add(kernel);
+                box.Controls.Add(sub);
+                Controls.Add(box);
+                editionBoxes.Add(box);
+                editionKernels.Add(kernel);
+                editionSubs.Add(sub);
+            }
+            RefreshEditionTabs();
+        }
+
+        void RefreshEditionTabs()
+        {
+            for (int i = 0; i < editionBoxes.Count; i++)
+            {
+                bool on = i == editionIndex;
+                editionBoxes[i].BackColor = on ? Ui.BlueSoft : Ui.Page;
+                editionBoxes[i].BorderColor = on ? Ui.Blue : Ui.Hair;
+                editionBoxes[i].Invalidate();
+                editionKernels[i].ForeColor = on ? Ui.Blue : Ui.Ink;
+                editionSubs[i].ForeColor = on ? Ui.Blue : Ui.Sub;
+            }
+        }
+
+        void RefreshHeader()
+        {
+            lblHead.Text = data.Pack.Title;
+            lblSub.Text = data.Pack.Subtitle + "   ·   教程 v" + data.Pack.TutorialVersion +
+                          "   ·   DSH 内核 " + data.Kernel + "   ·   GitHub Star 解锁教程";
+            if (lblBanner != null)
+                lblBanner.Text = string.IsNullOrWhiteSpace(data.Banner) ? "插件作者不是我，我只是免费给小白提供教程" : data.Banner;
+            Text = "修电脑教程 · " + data.Pack.Title + " · DSH 内核 " + data.Kernel;
+        }
+
+        // 按当前 data 重建左侧步骤目录（切换教程版本时调用）。
+        void BuildNav()
+        {
+            foreach (Panel p in navItems) { Controls.Remove(p); p.Dispose(); }
+            foreach (Button b in navButtons) { Controls.Remove(b); b.Dispose(); }
+            navItems.Clear();
+            navBadges.Clear();
+            navMarks.Clear();
+            navButtons.Clear();
+            navTitleLabels.Clear();
+
+            int navX = P(20), navY = P(190), navW = P(208), navItemH = P(42), navGap = P(6);
+            for (int i = 0; i < data.Steps.Count; i++)
+            {
+                int idx = i;
+                TutorialStep st = data.Steps[i];
+
+                Panel item = new Panel();
+                item.Location = new Point(navX, navY + i * (navItemH + navGap));
+                item.Size = new Size(navW, navItemH);
+                item.BackColor = Ui.Page;
+                item.Cursor = Cursors.Hand;
+
+                Panel mark = new Panel();
+                mark.Location = new Point(0, 0);
+                mark.Size = new Size(P(3), navItemH);
+                mark.BackColor = Ui.Page;
+                mark.Cursor = Cursors.Hand;
+                item.Controls.Add(mark);
+
+                Label num = new Label();
+                num.AutoSize = false;
+                num.Text = st.Order.ToString("00");
+                num.Font = new Font("Consolas", 10f, FontStyle.Bold);
+                num.ForeColor = Ui.Sub;
+                num.BackColor = Color.Transparent;
+                num.TextAlign = ContentAlignment.MiddleLeft;
+                num.Location = new Point(P(14), 0);
+                num.Size = new Size(P(26), navItemH);
+                num.Cursor = Cursors.Hand;
+                item.Controls.Add(num);
+
+                Label txt = new Label();
+                txt.AutoSize = false;
+                // 左侧目录只显示短标题（去掉括号说明）；完整标题在右侧正文里显示。
+                txt.Text = NavTitle(st.Title);
+                txt.Font = new Font("Microsoft YaHei UI", 9.5f);
+                txt.ForeColor = Ui.Grey;
+                txt.BackColor = Color.Transparent;
+                txt.TextAlign = ContentAlignment.MiddleLeft;
+                txt.Location = new Point(P(44), 0);
+                txt.Size = new Size(navW - P(52), navItemH);
+                txt.Cursor = Cursors.Hand;
+                item.Controls.Add(txt);
+
+                EventHandler click = (o, e) => SelectStep(idx);
+                item.Click += click;
+                mark.Click += click;
+                num.Click += click;
+                txt.Click += click;
+
+                item.Paint += (o, e) =>
+                {
+                    using (Pen pen = new Pen(Ui.Hair))
+                        e.Graphics.DrawRectangle(pen, 0, 0, item.Width - 1, item.Height - 1);
+                };
+
+                Controls.Add(item);
+                navItems.Add(item);
+                navBadges.Add(num);
+                navMarks.Add(mark);
+                // 占位：把标题 Label 存进按钮列表以复用状态刷新
+                Button hidden = new Button();
+                hidden.Visible = false;
+                Controls.Add(hidden);
+                hidden.Tag = item;
+                navButtons.Add(hidden);
+                item.Tag = txt;
+                navTitleLabels.Add(txt);
+            }
+        }
+
+        void SelectEdition(int idx)
+        {
+            if (idx < 0 || idx >= TutorialData.Editions.Length || idx == editionIndex) return;
+            if (exporting)
+            {
+                MessageBox.Show(this, "正在下载附件，请等待下载完成后再切换教程版本。", "修电脑教程",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            editionIndex = idx;
+            data = editionData[editionIndex];
+            RefreshEditionTabs();
+            RefreshHeader();
+            BuildNav();
+            SelectStep(0);
+            ApplyLockVisual();
+        }
+
+        void ApplyLockVisual()
+        {
+            gate.Visible = !unlocked;
+            card.Visible = unlocked;
+            foreach (Panel p in navItems) p.Visible = unlocked;
+            if (!unlocked && gate != null) gate.BringToFront();
+        }
 
         void AddRule(Control parent, double y)
         {
@@ -1049,7 +1205,7 @@ namespace DshLauncher
 
         void BuildGate()
         {
-            gate = UiKit.Frame(this, sc, 20, 122, 880, 566, Ui.Page);
+            gate = UiKit.Frame(this, sc, 20, 190, 880, 540, Ui.Page);
             gate.BorderColor = Ui.BlueSoft;
 
             Label t = new Label();
@@ -1136,19 +1292,14 @@ namespace DshLauncher
             if (ok)
             {
                 if (starTimer != null) starTimer.Stop();
-                gate.Visible = false;
-                card.Visible = true;
-                foreach (Panel p in navItems) p.Visible = true;
+                ApplyLockVisual();
                 if (!string.IsNullOrEmpty(login)) { try { Ini.Set(GitHub.KeyLogin, login); Ini.Set("github_user", login); } catch { } }
                 lblStatus.ForeColor = Ui.Green;
                 lblStatus.Text = "已确认 Star，教程已解锁！" + (string.IsNullOrEmpty(login) ? "" : "（账号：" + login + "）");
             }
             else
             {
-                gate.Visible = true;
-                card.Visible = false;
-                foreach (Panel p in navItems) p.Visible = false;
-                gate.BringToFront();
+                ApplyLockVisual();
             }
         }
 
