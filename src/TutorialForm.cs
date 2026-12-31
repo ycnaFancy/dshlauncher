@@ -459,12 +459,12 @@ namespace DshLauncher
             card.Controls.Add(lblEyebrow);
 
             lblStepTitle = new Label();
-            lblStepTitle.AutoSize = false;
-            lblStepTitle.Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
+            lblStepTitle.Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
             lblStepTitle.ForeColor = Ui.Ink;
-            lblStepTitle.Location = new Point(P(20), P(34));
-            // 标题栏右侧要留给警告框；若仍占满 620，白底标签会遮住红框下半截。
-            lblStepTitle.Size = new Size(P(300), P(28));
+            lblStepTitle.Location = new Point(P(20), P(30));
+            // 标题栏右侧要留给警告框（310 宽），标题列只占左侧 300px，必须允许换行，长标题才不会截断。
+            lblStepTitle.AutoSize = false;
+            lblStepTitle.Size = new Size(P(300), P(44));
             card.Controls.Add(lblStepTitle);
 
             lblMode = new Label();
