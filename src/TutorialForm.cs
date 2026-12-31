@@ -402,7 +402,8 @@ namespace DshLauncher
 
                 Label txt = new Label();
                 txt.AutoSize = false;
-                txt.Text = st.Title;
+                // 左侧目录只显示短标题（去掉括号说明）；完整标题在右侧正文里显示。
+                txt.Text = NavTitle(st.Title);
                 txt.Font = new Font("Microsoft YaHei UI", 9.5f);
                 txt.ForeColor = Ui.Grey;
                 txt.BackColor = Color.Transparent;
@@ -459,12 +460,12 @@ namespace DshLauncher
             card.Controls.Add(lblEyebrow);
 
             lblStepTitle = new Label();
-            lblStepTitle.Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
+            lblStepTitle.Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
             lblStepTitle.ForeColor = Ui.Ink;
             lblStepTitle.Location = new Point(P(20), P(30));
-            // 标题栏右侧要留给警告框（310 宽），标题列只占左侧 300px，必须允许换行，长标题才不会截断。
+            // 无警告时标题占满整行 600px（长标题一行放下）；有警告时只占 300px，给右上角红框留位置。
             lblStepTitle.AutoSize = false;
-            lblStepTitle.Size = new Size(P(300), P(44));
+            lblStepTitle.Size = new Size(P(600), P(44));
             card.Controls.Add(lblStepTitle);
 
             lblMode = new Label();
@@ -631,6 +632,8 @@ namespace DshLauncher
             TutorialStep st = data.Steps[idx];
             lblEyebrow.Text = "STEP " + st.Order.ToString("00") + " / " + data.Steps.Count.ToString("00");
             lblStepTitle.Text = st.Title;
+            // 有警告框的步骤标题列收窄到 300，其余步骤 600（完整标题一行放得下）。
+            lblStepTitle.Size = new Size(P(string.IsNullOrWhiteSpace(st.Warning) ? 600 : 300), P(44));
             lblMode.Text = TargetDisplay(st);
             lblWarning.Text = st.Warning ?? "";
             warningBox.Visible = !string.IsNullOrWhiteSpace(st.Warning);
@@ -678,6 +681,18 @@ namespace DshLauncher
             }
 
             RefreshStatus();
+        }
+
+        // 左侧目录用的短标题：只取括号前的部分，例如「卸载原有插件（第一次使用教程的请跳过本步）」→「卸载原有插件」。
+        static string NavTitle(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return "";
+            int i = t.IndexOf('（');
+            int j = t.IndexOf('(');
+            int cut = -1;
+            if (i > 0) cut = i;
+            if (j > 0 && (cut < 0 || j < cut)) cut = j;
+            return cut > 0 ? t.Substring(0, cut).Trim() : t;
         }
 
         string TargetDisplay(TutorialStep st)
