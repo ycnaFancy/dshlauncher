@@ -104,18 +104,18 @@ namespace DshLauncher
             t1.Location = new Point(P(204), P(12));
             t1.Size = new Size(P(696), P(26));
             c1.Controls.Add(t1);
-            Label b1 = MakeBody("给 DSH 打过补丁后启动变慢，根因往往不在电脑配置，而在解包目录模式要逐个打开 2 万多个小文件——每打开一个都会被杀毒软件实时扫描一次（v5.9.39 本机沙箱、Defender 实时防护开启、零白名单实测：解包模式 149.4 秒出窗、198 秒界面就绪）。启动器把补丁增量合并回单个 app.asar：2.1 万个文件里只重写改过的几十个，其余整块顺序拷贝；合并后同一沙箱零白名单 12~15 秒出窗、24 秒界面完全就绪，全程约 25 秒，补丁照常加载。Electron 只顺序读一个大文件，Defender、火绒、360、迈克菲换哪个杀软都不用配白名单。");
+            Label b1 = MakeBody("v5.9.45 起启动器默认不再接管 app.asar：破甲这类插件只认官方原包 / 原生归档的指纹，启动器一合并归档，破甲的注入条目就对不上，功能失效。所以本版采用方案 A——破甲用官方原包照常生效，DSH 升级后不用重打包；启动器只在启动前做一次只读「原包判定」，并尝试向 Defender 写入 DSH 目录与进程排除。详见 README「加载目录与杀软排除」一节。");
             b1.Location = new Point(P(204), P(42));
             b1.Size = new Size(P(696), P(96));
             c1.Controls.Add(b1);
 
             // 二：反电源节流
             FramePanel c2 = AddCard(20, 238, 920, 102, false);
-            Label t2 = MakeTitle("二、零前置阻塞：不弹 UAC、不改杀软、不查 WMI");
+            Label t2 = MakeTitle("二、排除层失败也不阻断启动：不弹 UAC、不查 WMI");
             t2.Location = new Point(P(18), P(10));
             t2.Size = new Size(P(880), P(24));
             c2.Controls.Add(t2);
-            Label b2 = MakeBody("旧版在拉起前会查杀软状态、申请管理员权限写 Defender 排除项：遇到第三方杀软拦截提权、安全中心服务响应慢，启动器就会卡死在第 2 步几分钟。实测加上 Defender 排除对单归档冷启动几乎没有额外收益。v5.9.39 彻底删掉这段逻辑：不查杀软、不写白名单、不弹任何拦截框，也不用 CPU 节流轮询打扰加载——点下启动，指一下归档就直接拉起 DSH。");
+            Label b2 = MakeBody("杀软排除层只在启动前试一次：能写 Defender 排除（目录 + 进程 + 启动器自身）就写，写不进（无管理员权限、第三方杀软拦截、非 Defender 主机）只落一行日志——不弹 UAC、不查 WMI、绝不卡启动。第三方杀软（火绒 / 360 / 卡巴 / 迈克菲）没有公开自动化接口，请在杀软设置里手动把 DSH 目录与 DeepSeek Harness.exe 加进实时防护白名单。这里只改扫描对象，不改防护本身。");
             b2.Location = new Point(P(18), P(38));
             b2.Size = new Size(P(880), P(60));
             c2.Controls.Add(b2);

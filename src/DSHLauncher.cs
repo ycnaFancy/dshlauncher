@@ -26,8 +26,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("DeepSeek Harness 直启器")]
 [assembly: System.Reflection.AssemblyCompany("Fancy")]
 [assembly: System.Reflection.AssemblyCopyright("Fancy")]
-[assembly: System.Reflection.AssemblyVersion("5.9.44.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.44.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.45.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.45.0")]
 
 
 
@@ -35,7 +35,7 @@ namespace DshLauncher
 {
     internal static class Cfg
     {
-        public const string Ver = "v5.9.44";
+        public const string Ver = "v5.9.45";
         public static int CdpPort = 9439;          // 默认值；被占用时自动后移
         public const int CdpPortMax = 9500;        // 端口顺延的上界（mem-guard 由启动器显式告知端口，不再自行扫描）
         public const int HostWaitSec = 150;
@@ -1985,10 +1985,13 @@ namespace DshLauncher
                     return;
                 }
                 Log.W("未在运行，准备拉起", Log.KindDim);
-                // 不查杀软 WMI、不写 Defender 排除、不弹 UAC 或放行框：
-                // 加速完全由下一步的单归档 app.asar 承担，对任何杀软一视同仁。
+                // v5.9.45（方案 A）：不再接管 app.asar。破甲插件只认官方原包 / 原生归档指纹，
+                // 启动器合并归档会让破甲注入条目对不上而功能失效。加速改由「杀软进程排除」层承担：
+                // 先尝试对 Defender 写入 DSH 目录 + 进程 + 启动器自身的排除（失败只落日志，不弹 UAC），
+                // 再按现有原包直启。任何一步失败都不阻断启动。
+                try { AvExclusion.Apply(exe); } catch { }
 
-                Log.W("第 3 步：准备 profile 与单归档 app.asar", Log.KindDim);
+                Log.W("第 3 步：准备 profile 并按官方原包直启", Log.KindDim);
                 string profile = Cfg.ProfileDir;
                 Log.W("profile（exe 同目录）：" + profile, Log.KindDim);
 
@@ -2011,7 +2014,8 @@ namespace DshLauncher
                 }
                 catch { }
 
-                // 把 resources\app\ 补丁合并进单个 app.asar（已有指纹短路，未变时直接秒回）。
+                // v5.9.45：默认不再把 resources\app\ 补丁合并进 app.asar（asar_takeover 默认 0），
+                // 保留原有 merge 逻辑只为显式打开 asar_takeover=1 的兼容路径；默认直启官方原包。
                 string movedArchive = null;
                 if (retryNoTakeover)
                 {

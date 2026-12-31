@@ -58,7 +58,7 @@ namespace DshLauncher
             get
             {
                 string v = null;
-                try { v = Ini.Get("asar_takeover", "1"); } catch { }
+                try { v = Ini.Get("asar_takeover", "0"); } catch { }
                 if (v == null || v.Length == 0) return true;
                 v = v.Trim().ToLowerInvariant();
                 return !(v == "0" || v == "off" || v == "no" || v == "false");
