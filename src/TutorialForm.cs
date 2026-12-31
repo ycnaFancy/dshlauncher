@@ -502,7 +502,7 @@ namespace DshLauncher
             card.Controls.Add(lblPromptHead);
 
             txtPrompt = MakeBox(card, 20, 128, 620, 96);
-            txtPrompt.Font = new Font("Consolas", 10.5f);
+            txtPrompt.Font = new Font("Microsoft YaHei UI", 9f);
 
             btnCopyPrompt = UiKit.Primary("复制这段话", sc, 20, 234, 112, 28);
             btnCopyPrompt.Click += (o, e) => CopyPrompt();
