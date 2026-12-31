@@ -464,15 +464,17 @@ namespace DshLauncher
             lblStepTitle.ForeColor = Ui.Ink;
             lblStepTitle.Location = new Point(P(20), P(30));
             // 无警告时标题占满整行 600px（长标题一行放下）；有警告时只占 300px，给右上角红框留位置。
+            // 高度 36：12 磅单行文字垂直居中后占约 34~64，标签底边 66，不会盖住下面的「发给：」行。
             lblStepTitle.AutoSize = false;
-            lblStepTitle.Size = new Size(P(600), P(44));
+            lblStepTitle.TextAlign = ContentAlignment.MiddleLeft;
+            lblStepTitle.Size = new Size(P(600), P(36));
             card.Controls.Add(lblStepTitle);
 
             lblMode = new Label();
             lblMode.AutoSize = false;
             lblMode.Font = new Font("Microsoft YaHei UI", 9.5f);
             lblMode.ForeColor = Ui.Grey;
-            lblMode.Location = new Point(P(20), P(66));
+            lblMode.Location = new Point(P(20), P(68));
             lblMode.Size = new Size(P(620), P(22));
             card.Controls.Add(lblMode);
 
@@ -633,7 +635,7 @@ namespace DshLauncher
             lblEyebrow.Text = "STEP " + st.Order.ToString("00") + " / " + data.Steps.Count.ToString("00");
             lblStepTitle.Text = st.Title;
             // 有警告框的步骤标题列收窄到 300，其余步骤 600（完整标题一行放得下）。
-            lblStepTitle.Size = new Size(P(string.IsNullOrWhiteSpace(st.Warning) ? 600 : 300), P(44));
+            lblStepTitle.Size = new Size(P(string.IsNullOrWhiteSpace(st.Warning) ? 600 : 300), P(36));
             lblMode.Text = TargetDisplay(st);
             lblWarning.Text = st.Warning ?? "";
             warningBox.Visible = !string.IsNullOrWhiteSpace(st.Warning);
