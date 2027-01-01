@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Management;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace DshLauncher
 {
@@ -299,19 +302,86 @@ namespace DshLauncher
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
+        static string cachedMachineId;
+
+        // 本机稳定指纹：Windows MachineGuid + 主板/系统产品 UUID（SHA-256，64 位十六进制）。
+        // 用于把 Star 授权绑定到一台电脑；重装启动器/换 clientId 不影响，换电脑或重装系统会变化。
+        public static string MachineId()
+        {
+            if (!string.IsNullOrEmpty(cachedMachineId)) return cachedMachineId;
+            string guid = "";
+            string uuid = "";
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography"))
+                {
+                    if (k != null) guid = Convert.ToString(k.GetValue("MachineGuid"));
+                }
+            }
+            catch { }
+            try
+            {
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher("SELECT UUID FROM Win32_ComputerSystemProduct"))
+                {
+                    foreach (ManagementObject mo in s.Get())
+                    {
+                        uuid = Convert.ToString(mo["UUID"]);
+                        break;
+                    }
+                }
+            }
+            catch { }
+            guid = (guid ?? "").Trim().ToLowerInvariant();
+            uuid = (uuid ?? "").Trim().ToLowerInvariant();
+            string raw = (guid.Length == 0 && uuid.Length == 0)
+                ? "host|" + Environment.MachineName + "|" + Environment.UserName
+                : "dsh-machine-v1|" + guid + "|" + uuid;
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
+                StringBuilder sb = new StringBuilder(64);
+                foreach (byte b in h) sb.Append(b.ToString("x2"));
+                cachedMachineId = sb.ToString();
+            }
+            return cachedMachineId;
+        }
+
         // 服务端代查公开 Star 列表（用户无需本机装 git / 登录态）：
-        // POST <排队服务>/api/star/check {username, clientId}；ok=true 才解锁，且同一 GitHub 用户名全局只解锁一次。
-        // 返回 { ok, error, message, login }；网络失败 error 为 net_*。
+        // POST <排队服务>/api/star/check {username, clientId, machineId}；ok=true 才解锁，
+        // 同一 GitHub 用户名绑定首次通过校验的 machineId，之后只有同一台电脑放行。
+        // 返回 { ok, error, message, login, tutorialToken }；网络失败 error 为 net_*。
         public static Dictionary<string, object> ServerStarCheck(string username, out string error)
         {
             error = "";
             string baseUrl = RemoteQueue.BaseUrl;
             if (string.IsNullOrEmpty(baseUrl)) { error = "net_no_queue_base"; return null; }
             int status = 0;
-            string payload = "{\"username\":" + RemoteQueue.Quote(username ?? "") + ",\"clientId\":" + RemoteQueue.Quote(RemoteQueue.ClientId) + "}";
+            string payload = "{\"username\":" + RemoteQueue.Quote(username ?? "") + ",\"clientId\":" + RemoteQueue.Quote(RemoteQueue.ClientId) + ",\"machineId\":" + RemoteQueue.Quote(MachineId()) + "}";
             try
             {
                 string resp = Net.Request("POST", baseUrl + "/api/star/check", "application/json", payload, null, 30000, out status, true);
+                Dictionary<string, object> o = Net.ParseJson(resp);
+                if (o == null) { error = "net_bad_response_" + status; return null; }
+                return o;
+            }
+            catch (Exception ex)
+            {
+                error = "net_failed:" + ex.Message;
+                return null;
+            }
+        }
+
+        // 用一次性教程授权换取三版教程 JSON（POST /api/tutorial {token, machineId}）。
+        public static Dictionary<string, object> FetchTutorial(string token, out string error)
+        {
+            error = "";
+            string baseUrl = RemoteQueue.BaseUrl;
+            if (string.IsNullOrEmpty(baseUrl)) { error = "net_no_queue_base"; return null; }
+            int status = 0;
+            string payload = "{\"token\":" + RemoteQueue.Quote(token ?? "") + ",\"machineId\":" + RemoteQueue.Quote(MachineId()) + "}";
+            try
+            {
+                string resp = Net.Request("POST", baseUrl + "/api/tutorial", "application/json", payload, null, 30000, out status, true);
                 Dictionary<string, object> o = Net.ParseJson(resp);
                 if (o == null) { error = "net_bad_response_" + status; return null; }
                 return o;

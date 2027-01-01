@@ -7,7 +7,7 @@ setlocal enabledelayedexpansion
 set ICON=deepy
 if /i "%~1"=="clawd" set ICON=clawd
 rem 两种构建：默认纯净版（PURE_BUILD=1）——不含教程与远程模块、不连远程服务器；
-rem PURE_BUILD=0 教程版——内嵌三版教程 JSON（edition-1/2/3，对应 DSH 内核 0.2.2/0.3.0/0.4.0）、教程、排队、Star 校验与检查更新（原 dshlauncher.exe 加后缀「教程版」）
+rem PURE_BUILD=0 教程版——教程、排队、Star 校验与检查更新（教程 JSON 不随 exe 分发，Star 校验通过后由服务器下发；原 dshlauncher.exe 加后缀「教程版」）
 if not defined PURE_BUILD set PURE_BUILD=1
 if not defined OUT set OUT=dshlauncher.exe
 rem ADMIN_BUILD 由下面的 /define:ADMIN_BUILD 传入（默认不定义 = 用户端）
@@ -19,10 +19,6 @@ set RES=
 for %%f in (mascot\*.png) do set RES=!RES! /resource:%%f,%%~nf
 for %%f in (mascot\*.ico) do set RES=!RES! /resource:%%f,%%~nxf
 set RES=!RES! /resource:mem-guard.mjs,mem-guard.mjs
-if not exist tutorial-assets\edition-1.json (echo [x] missing tutorial-assets\edition-1.json & exit /b 1)
-if not exist tutorial-assets\edition-2.json (echo [x] missing tutorial-assets\edition-2.json & exit /b 1)
-if not exist tutorial-assets\edition-3.json (echo [x] missing tutorial-assets\edition-3.json & exit /b 1)
-if "%PURE_BUILD%"=="0" set RES=!RES! /resource:tutorial-assets\edition-1.json,edition-1.json /resource:tutorial-assets\edition-2.json,edition-2.json /resource:tutorial-assets\edition-3.json,edition-3.json
 rem 更新源地址不在源码里。三条回落，优先级从高到低：
 rem   1) 环境变量 DSH_UPDATE_BASE（生成临时 cs，编完即删，磁盘不留明文）
 rem   2) src\BuildConfig.local.cs（本机发布专用，已被 .gitignore 排除）

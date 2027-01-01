@@ -11,7 +11,8 @@ using System.Windows.Forms;
 
 namespace DshLauncher
 {
-    // 三版教程数据（edition-1/2/3.json 由 build.bat 注入，分别对应 DSH 内核 0.2.2 / 0.3.0 / 0.4.0）。安装包不再内嵌 EXE，改为运行时从 Release/镜像下载并校验 SHA256。
+    // 三版教程数据（对应 DSH 内核 0.2.2 / 0.3.0 / 0.4.0）：不再随 exe 分发，Star 校验通过后由服务器下发。
+    // 安装包同样不内嵌，运行时从 Release/镜像下载并校验 SHA256。
     internal sealed class TutorialEditionInfo
     {
         public readonly string Name;
@@ -72,7 +73,7 @@ namespace DshLauncher
         public string Banner = "插件作者不是我，我只是免费给小白提供教程";
         public string Kernel = "";
 
-        // 顺序与 DSH 内核版本一一对应；版本调整时只改这里和 build.bat。
+        // 顺序与 DSH 内核版本一一对应；版本调整时只改这里和服务器教程目录。
         public static readonly TutorialEditionInfo[] Editions = new TutorialEditionInfo[]
         {
             new TutorialEditionInfo("第一版", "0.2.2", "edition-1.json"),
@@ -80,43 +81,72 @@ namespace DshLauncher
             new TutorialEditionInfo("第三版", "0.4.0", "edition-3.json")
         };
 
-        public static string ReadRes(string name)
+        static readonly object CloudGate = new object();
+        static TutorialData[] cloud;
+
+        // 把服务端下发的 editions 数组解析成三版教程并整体替换；任何一版缺失/损坏都不替换。
+        public static string ApplyEditions(object editionsObj)
         {
-            Assembly asm = typeof(TutorialData).Assembly;
-            using (Stream s = asm.GetManifestResourceStream(name))
+            object[] arr = editionsObj as object[];
+            if (arr == null || arr.Length == 0) return "教程数据格式错误（缺少版本列表）";
+            TutorialData[] next = new TutorialData[Editions.Length];
+            foreach (object o in arr)
             {
-                if (s == null) throw new Exception("缺少内嵌资源: " + name);
-                using (StreamReader r = new StreamReader(s, Encoding.UTF8))
-                    return r.ReadToEnd();
+                Dictionary<string, object> item = o as Dictionary<string, object>;
+                if (item == null) continue;
+                int ed;
+                try { ed = Convert.ToInt32(item.ContainsKey("edition") ? item["edition"] : 0); }
+                catch { continue; }
+                int idx = ed - 1;
+                if (idx < 0 || idx >= Editions.Length) continue;
+                string json = item.ContainsKey("data") ? Convert.ToString(item["data"]) : "";
+                if (string.IsNullOrEmpty(json)) continue;
+                try { next[idx] = Parse(json, idx); }
+                catch (Exception ex) { return "教程数据解析失败：" + ex.Message; }
             }
+            for (int i = 0; i < next.Length; i++)
+                if (next[i] == null) return "教程数据不完整（缺少第 " + (i + 1) + " 版）";
+            lock (CloudGate) { cloud = next; }
+            return "";
         }
 
-        public static byte[] ReadResBytes(string name)
+        public static bool CloudReady
         {
-            Assembly asm = typeof(TutorialData).Assembly;
-            using (Stream s = asm.GetManifestResourceStream(name))
-            {
-                if (s == null) throw new Exception("缺少内嵌资源: " + name);
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    s.CopyTo(ms);
-                    return ms.ToArray();
-                }
-            }
-        }
-
-        public static TutorialData Load()
-        {
-            return Load(Editions.Length - 1);
+            get { lock (CloudGate) { return cloud != null; } }
         }
 
         public static TutorialData Load(int editionIndex)
         {
             if (editionIndex < 0 || editionIndex >= Editions.Length) editionIndex = Editions.Length - 1;
-            string json = ReadRes(Editions[editionIndex].Resource);
+            lock (CloudGate)
+            {
+                if (cloud != null && cloud[editionIndex] != null) return cloud[editionIndex];
+            }
+            return Placeholder(editionIndex);
+        }
+
+        // 解锁前只用于撑起界面（标题/三版选择条/空正文），不含任何教程正文。
+        static TutorialData Placeholder(int editionIndex)
+        {
+            TutorialData d = new TutorialData();
+            d.Kernel = Editions[editionIndex].Kernel;
+            d.Pack.Title = "修电脑教程";
+            d.Pack.Subtitle = "教程内容需要 GitHub Star 解锁";
+            d.Pack.TutorialVersion = "";
+            TutorialStep st = new TutorialStep();
+            st.Order = 1;
+            st.Title = "教程内容尚未加载";
+            st.Expected = "先在浏览器里给项目仓库点 Star，再填写 GitHub 用户名并点「检查」。";
+            d.Steps.Add(st);
+            return d;
+        }
+
+        static TutorialData Parse(string json, int editionIndex)
+        {
             JavaScriptSerializer ser = new JavaScriptSerializer();
             ser.MaxJsonLength = int.MaxValue;
-            Dictionary<string, object> root = (Dictionary<string, object>)ser.DeserializeObject(json);
+            Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
+            if (root == null) throw new Exception("教程 JSON 根节点无效");
             TutorialData d = new TutorialData();
             d.Kernel = Editions[editionIndex].Kernel;
             TutorialPack p = d.Pack;
@@ -230,7 +260,8 @@ namespace DshLauncher
     {
         // 返回是否已解锁，并带出登录名与失败原因（供解锁门显示）。
         // 用户只填 GitHub 用户名（本机无需装 git）；由排队服务端代查公开 Star 列表并登记：
-        // 同一 GitHub 用户名全局只解锁一次（服务端 state.starUnlocks 记录，换机器/换客户端不再放行）。
+        // 同一 GitHub 用户名绑定首次通过校验的本机指纹（服务端 state.starUnlocks 记录）。
+        // 校验通过后服务端返回一次性 token，随后换回三版教程 JSON（教程不随 exe 分发）。
         static bool StarUnlocked(string username, out string login, out string detail)
         {
             login = "";
@@ -250,6 +281,34 @@ namespace DshLauncher
             }
             if (Convert.ToString(o.ContainsKey("ok") ? o["ok"] : false) == "True")
             {
+                string token = Convert.ToString(o.ContainsKey("tutorialToken") ? o["tutorialToken"] : "");
+                if (string.IsNullOrEmpty(token))
+                {
+                    detail = "服务端未返回教程授权，请稍后重试";
+                    return false;
+                }
+                string ferr;
+                Dictionary<string, object> tr = GitHub.FetchTutorial(token, out ferr);
+                if (tr == null)
+                {
+                    detail = "教程数据获取失败（" + (string.IsNullOrEmpty(ferr) ? "无响应" : ferr) + "），请稍后重试";
+                    return false;
+                }
+                if (Convert.ToString(tr.ContainsKey("ok") ? tr["ok"] : false) != "True")
+                {
+                    string tcode = Convert.ToString(tr.ContainsKey("error") ? tr["error"] : "");
+                    string tmsg = Convert.ToString(tr.ContainsKey("message") ? tr["message"] : "");
+                    detail = string.IsNullOrEmpty(tmsg)
+                        ? ("教程数据获取失败" + (string.IsNullOrEmpty(tcode) ? "" : "（" + tcode + "）"))
+                        : tmsg;
+                    return false;
+                }
+                string applyErr = TutorialData.ApplyEditions(tr.ContainsKey("editions") ? tr["editions"] : null);
+                if (!string.IsNullOrEmpty(applyErr))
+                {
+                    detail = applyErr;
+                    return false;
+                }
                 login = Convert.ToString(o.ContainsKey("login") ? o["login"] : username);
                 return true;
             }
@@ -614,6 +673,9 @@ namespace DshLauncher
             for (int i = 0; i < editionBoxes.Count; i++)
             {
                 bool on = i == editionIndex;
+                string tv = editionData[i] == null ? "" : editionData[i].Pack.TutorialVersion;
+                editionSubs[i].Text = TutorialData.Editions[i].Name +
+                    (string.IsNullOrEmpty(tv) ? " · 解锁后加载" : " · 教程 v" + tv);
                 editionBoxes[i].BackColor = on ? Ui.BlueSoft : Ui.Page;
                 editionBoxes[i].BorderColor = on ? Ui.Blue : Ui.Hair;
                 editionBoxes[i].Invalidate();
@@ -625,8 +687,11 @@ namespace DshLauncher
         void RefreshHeader()
         {
             lblHead.Text = data.Pack.Title;
-            lblSub.Text = data.Pack.Subtitle + "   ·   教程 v" + data.Pack.TutorialVersion +
-                          "   ·   DSH 内核 " + data.Kernel + "   ·   GitHub Star 解锁教程";
+            if (string.IsNullOrEmpty(data.Pack.TutorialVersion))
+                lblSub.Text = "教程内容需要 GitHub Star 解锁，绑定本机后由服务器下发   ·   DSH 内核 " + data.Kernel;
+            else
+                lblSub.Text = data.Pack.Subtitle + "   ·   教程 v" + data.Pack.TutorialVersion +
+                              "   ·   DSH 内核 " + data.Kernel + "   ·   GitHub Star 解锁教程";
             if (lblBanner != null)
                 lblBanner.Text = string.IsNullOrWhiteSpace(data.Banner) ? "插件作者不是我，我只是免费给小白提供教程" : data.Banner;
             Text = "修电脑教程 · " + data.Pack.Title + " · DSH 内核 " + data.Kernel;
@@ -1219,7 +1284,7 @@ namespace DshLauncher
 
             Label s = new Label();
             s.AutoSize = false;
-            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，然后填上你的 GitHub 用户名，点「我点过 Star 了，检查」。\r\n本机不需要安装 git，也不需要在本机登录 GitHub。";
+            s.Text = "在浏览器里登录 GitHub，给项目仓库点 Star，然后填上你的 GitHub 用户名，点「我点过 Star 了，检查」。\r\n教程内容在通过校验后由服务器下发；本机不需要安装 git，也不需要在本机登录 GitHub。";
             s.Font = new Font("Microsoft YaHei UI", 10.5f);
             s.ForeColor = Ui.Grey;
             s.Location = new Point(P(32), P(92));
@@ -1264,7 +1329,7 @@ namespace DshLauncher
 
             Label tip = new Label();
             tip.AutoSize = false;
-            tip.Text = "说明：一个 GitHub 用户名只能解锁一次（服务端全局记录，换电脑/重装也不重置）；请填写本人点了 Star 的账号。\r\n首次点「检查」通过后会记住用户名，之后自动放行。";
+            tip.Text = "说明：一个 GitHub 用户名只绑定一台电脑（首次通过校验后自动绑定本机，换电脑或重装系统需联系管理员解绑）；请填写本人点了 Star 的账号。\r\n首次通过后会记住用户名，之后同一台电脑自动放行并重新下发教程。";
             tip.Font = new Font("Microsoft YaHei UI", 9f);
             tip.ForeColor = Ui.Sub;
             tip.Location = new Point(P(32), P(360));
@@ -1292,6 +1357,7 @@ namespace DshLauncher
             if (ok)
             {
                 if (starTimer != null) starTimer.Stop();
+                SyncCloudData();
                 ApplyLockVisual();
                 if (!string.IsNullOrEmpty(login)) { try { Ini.Set(GitHub.KeyLogin, login); Ini.Set("github_user", login); } catch { } }
                 lblStatus.ForeColor = Ui.Green;
@@ -1301,6 +1367,23 @@ namespace DshLauncher
             {
                 ApplyLockVisual();
             }
+        }
+
+        // 三版教程由服务器下发后，把界面从占位内容替换成真实教程。
+        void SyncCloudData()
+        {
+            bool changed = false;
+            for (int i = 0; i < TutorialData.Editions.Length; i++)
+            {
+                TutorialData d = TutorialData.Load(i);
+                if (!object.ReferenceEquals(d, editionData[i])) { editionData[i] = d; changed = true; }
+            }
+            if (!changed) return;
+            data = editionData[editionIndex];
+            RefreshEditionTabs();
+            RefreshHeader();
+            BuildNav();
+            SelectStep(0);
         }
 
         void OpenRepoAndWatch()
