@@ -312,6 +312,7 @@ namespace DshLauncher
         string selectedPeriod = RemoteQueue.PeriodP1;
         bool periodPickedByUser;
         string activePeriod = "";
+        bool idleSnapshotPolling;
         string periodName1 = "上午", periodName2 = "下午", periodName3 = "晚间";
         string periodHours1 = "08:00-12:00", periodHours2 = "13:00-18:00", periodHours3 = "19:00-22:00";
         bool periodOpen1, periodOpen2, periodOpen3;
@@ -711,7 +712,8 @@ namespace DshLauncher
         void DoJoin()
         {
             string name = txtName.Text.Trim();
-            string period = selectedPeriod;
+            // v5.9.58：用户没手动点时段时不发送 period，让服务端按当前可排时段解析
+            string period = periodPickedByUser ? selectedPeriod : "";
             Ini.Set("queue_name", name);
             btnJoin.Enabled = false;
             Thread t = new Thread(() =>
@@ -976,7 +978,25 @@ namespace DshLauncher
         {
             if (!milePolling) RefreshMilestones();
             if (polling) { UpdateCountdown(); return; }
-            if (string.IsNullOrEmpty(ticket)) { UpdateCountdown(); return; }
+        if (string.IsNullOrEmpty(ticket))
+        {
+            // v5.9.58：空闲（无票据）时轮询服务端 snapshot，让默认时段与按钮高亮跟随 joinPeriod
+            if (!idleSnapshotPolling)
+            {
+                idleSnapshotPolling = true;
+                Thread it = new Thread(() =>
+                {
+                    string ierr;
+                    Dictionary<string, object> io = RemoteQueue.Status("", out ierr);
+                    if (IsDisposed) return;
+                    try { BeginInvoke(new Action(() => { idleSnapshotPolling = false; if (io != null && string.IsNullOrEmpty(ticket)) ApplyPeriods(SubDict(io, "snapshot")); })); }
+                    catch { idleSnapshotPolling = false; }
+                });
+                it.IsBackground = true;
+                it.Start();
+            }
+            UpdateCountdown(); return;
+        }
             if (reclaiming) { UpdateCountdown(); return; }
             polling = true;
             string tk = ticket;
