@@ -454,7 +454,7 @@ namespace DshLauncher
             btnJoin.Click += (o, e) => DoJoin();
             Controls.Add(btnJoin);
 
-            btnRespond = UiKit.Ghost("立即响应（排到了）", sc, 170, 326, 170, 32);
+            btnRespond = UiKit.Primary("立即响应", sc, 170, 326, 170, 32);
             btnRespond.Enabled = false;
             btnRespond.Click += (o, e) => DoRespond();
             Controls.Add(btnRespond);
@@ -534,7 +534,7 @@ namespace DshLauncher
 
             ticket = RemoteQueue.GetTicket();
             tick = new System.Windows.Forms.Timer();
-            tick.Interval = 3000;
+            tick.Interval = 1000;
             tick.Tick += (o, e) => PollTick();
             tick.Start();
             Shown += (o, e) =>
@@ -578,6 +578,33 @@ namespace DshLauncher
             selectedPeriod = id;
             periodPickedByUser = true;
             ApplyPeriodButtons();
+        }
+
+        // 排到时把「立即响应」按钮恢复成唯一的蓝色主按钮：图标、文字、置前一起做，避免用户找不到。
+        void SetRespondHot(bool hot)
+        {
+            if (btnRespond == null) return;
+            btnRespond.Enabled = hot;
+            if (hot)
+            {
+                btnRespond.Text = "排到了！立即响应";
+                btnRespond.BackColor = Ui.Blue;
+                btnRespond.ForeColor = Color.White;
+                btnRespond.FlatAppearance.BorderSize = 0;
+                btnRespond.FlatAppearance.MouseOverBackColor = Color.FromArgb(0x1F, 0x63, 0xD6);
+                btnRespond.FlatAppearance.MouseDownBackColor = Color.FromArgb(0x1A, 0x55, 0xBB);
+                btnRespond.BringToFront();
+            }
+            else
+            {
+                btnRespond.Text = "立即响应";
+                btnRespond.BackColor = Ui.Page;
+                btnRespond.ForeColor = Ui.Sub;
+                btnRespond.FlatAppearance.BorderSize = 1;
+                btnRespond.FlatAppearance.BorderColor = Ui.BtnBorder;
+                btnRespond.FlatAppearance.MouseOverBackColor = Ui.HoverBg;
+                btnRespond.FlatAppearance.MouseDownBackColor = Ui.PressBg;
+            }
         }
 
         static bool DictBool(Dictionary<string, object> o, string key, bool def)
@@ -636,8 +663,14 @@ namespace DshLauncher
                 act = RemoteQueue.PeriodP1;
             }
             activePeriod = act;
-            if (!periodPickedByUser && act != "")
-                selectedPeriod = act;
+            // 未手动选时段时，跟随服务端给出的「现在点加入会排到哪段」；只有旧版服务端没有该字段时才退回 activePeriod。
+            string jp = "";
+            if (snapshot != null) jp = RemoteQueue.Str(snapshot, "joinPeriod", "");
+            if (!periodPickedByUser)
+            {
+                if (jp != "") selectedPeriod = jp;
+                else if (act != "") selectedPeriod = act;
+            }
             ApplyPeriodButtons();
         }
 
@@ -746,7 +779,7 @@ namespace DshLauncher
                     lblBig.ForeColor = Ui.Blue;
                     lblPos.Text = "已取消排队。";
                     lblHint.Text = "";
-                    btnRespond.Enabled = false;
+                    SetRespondHot(false);
                     btnRespond.Visible = true;
                     btnLeave.Enabled = false;
                     btnJoin.Enabled = true;
@@ -771,12 +804,20 @@ namespace DshLauncher
                 {
                     if (o != null && RemoteQueue.Str(o, "ok", "") == "True")
                     {
+                        // 响应成功后立刻切成「已响应」状态并把按钮置灰，不等下一次轮询。
+                        lastState = "responded";
+                        SetRespondHot(false);
+                        btnRespond.Enabled = false;
+                        lblBig.Text = "已响应 · 等待管理员确认";
+                        lblBig.ForeColor = Ui.Green;
                         AppendLog("请立即QQ私聊管理员发送UU远程链接，若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群");
                         lblHint.Text = "请立即QQ私聊管理员发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群";
                         lblHint.ForeColor = Ui.Green;
+                        PollTick();
                     }
                     else
                     {
+                        SetRespondHot(false);
                         lblHint.Text = "响应失败：" + (string.IsNullOrEmpty(err) ? "可能已超时被跳过" : err);
                         lblHint.ForeColor = Ui.Red;
                     }
@@ -1040,7 +1081,7 @@ namespace DshLauncher
                 lblBig.Text = "未在排队";
                 lblBig.ForeColor = Ui.Blue;
                 lblPos.Text = st == "skipped" ? "可重新排队。" : "排队已结束。";
-                btnRespond.Enabled = false;
+                SetRespondHot(false);
                 btnRespond.Visible = true;
                 btnLeave.Enabled = false;
                 btnJoin.Enabled = true;
@@ -1085,13 +1126,14 @@ namespace DshLauncher
                 // 每次轮询都用服务端剩余时间校准，避免关窗重开/时钟漂移
                 if ((st == "offered" || st == "responded") && remMs >= 0) deadline = now.AddMilliseconds(remMs);
                 int rem = Math.Max(0, (int)(deadline - now).TotalSeconds);
+                SetRespondHot(st == "offered");
+                if (st == "offered") btnRespond.Text = "排到了！立即响应（剩 " + rem + "s）";
                 if (st == "serving") { lblBig.Text = "已确认 · 等待远程接入"; lblBig.ForeColor = Ui.Green; }
                 else if (st == "responded") { lblBig.Text = "已响应 · 等待管理员确认"; lblBig.ForeColor = Ui.Green; }
                 else { lblBig.Text = "轮到你了！" + rem + " 秒内响应"; lblBig.ForeColor = Ui.Red; }
                 lblPos.Text = st == "serving" ? "管理员已确认，远程师傅马上接入，请保持窗口打开。" :
                     st == "responded" ? "请立即QQ私聊管理员发送UU远程链接，\n若没有联系方式请扫欢迎页的二维码，在进群验证的问题中进群" :
                     turn + " 秒内不响应会自动跳过；点「立即响应」保留位置。";
-                btnRespond.Enabled = st == "offered";
                 btnLeave.Enabled = true;
                 btnJoin.Enabled = false;
                 lastState = st;
@@ -1109,7 +1151,7 @@ namespace DshLauncher
             else if (!PeriodIsOpenNow(selectedPeriod)) waitTxt += " · 未到叫号时间，已排好，到点按序叫号。";
             else waitTxt += " · 排到后会提醒。";
             lblPos.Text = waitTxt;
-            btnRespond.Enabled = false;
+            SetRespondHot(false);
             btnLeave.Enabled = true;
             btnJoin.Enabled = false;
             lastState = st;
@@ -1140,7 +1182,7 @@ namespace DshLauncher
                     lblHint.ForeColor = Ui.Red;
                     lblHint.Text = "倒计时结束，票据已清除。可重新排队。";
                     btnLeave.Enabled = false;
-                    btnRespond.Enabled = false;
+                    SetRespondHot(false);
                     btnRespond.Visible = true;
                     btnJoin.Enabled = true;
                     ApplyPeriodButtons();
